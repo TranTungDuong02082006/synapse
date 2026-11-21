@@ -1,0 +1,25 @@
+# Reference clones (upstream repos, not part of this project)
+/relate/
+/relate-ideas/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.ipynb_checkpoints/
+
+# Node
+node_modules/
+dist/
+
+# Data artefacts (published via GitHub Releases, not git)
+/data/graphs/
+/data/metrics/
+*.rl
+/atlas/
+
+# Env / secrets / OS
+.env
+.env.*
+.claude/settings.local.json
+.DS_Store
