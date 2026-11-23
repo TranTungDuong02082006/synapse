@@ -13,13 +13,13 @@ Each item needs evidence: `task · commit/dataset · command and result, or link
 |---|---|
 | Release commit SHA | _TBD_ |
 | Dataset package ID + checksum | _TBD_ |
-| Relate version | _TBD_ |
+| Relate version | v1.2.0 (pinned, see RUNBOOK) |
 | Demo URL | _TBD (hosting not decided)_ |
 | Video URL (≤ 2 min) | _TBD (FE-3, dk0z)_ |
 
 ## 1. Repository
 
-- [ ] Repo is **public** (currently PRIVATE: TranTungDuong02082006 must switch it)
+- [ ] Repo is **public**: kept private on purpose until it is ready; TranTungDuong02082006 switches it before submitting
 - [ ] Topic `relate` present (required), plus `relate-neo4j-hackathon` (both already set)
 - [ ] Stays public with the topic until results are announced (after 17/12)
 - [ ] License Apache-2.0 at the root (present)

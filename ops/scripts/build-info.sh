@@ -11,8 +11,9 @@ git_sha="$(git rev-parse HEAD 2>/dev/null || echo unknown)"
 git_dirty=false
 if [[ -n "$(git status --porcelain 2>/dev/null)" ]]; then git_dirty=true; fi
 
-if command -v relate >/dev/null 2>&1; then
-  relate_version="$(relate --version 2>/dev/null | head -n 1)"
+relate_bin="${RELATE:-$(bash "$(dirname "$0")/find-relate.sh")}"
+if [[ -n "$relate_bin" ]]; then
+  relate_version="$("$relate_bin" --version 2>/dev/null | head -n 1)"
 else
   relate_version="not-installed"
 fi

@@ -17,21 +17,37 @@ BUILD_INFO  := $(BUILD_DIR)/build-info.json
 
 SERVER_ARGS := --fixture $(FIXTURE) --web-dir $(WEB_DIR) --build-info $(BUILD_INFO)
 
+# Relate is installed on each machine, never committed. Found via $RELATE, PATH or ~/.local/bin.
+RELATE_PIN     := 1.2.0
+RELATE         := $(shell bash ops/scripts/find-relate.sh)
+# Set to 1 once the real Relate store is wired in; then a missing Relate stops `make demo`.
+REQUIRE_RELATE ?= 0
+export RELATE
+
 .DEFAULT_GOAL := help
 .PHONY: help check-env build-info demo smoke smoke-missing-data check clean
 
 help: ## List targets
 	@grep -E '^[a-zA-Z_-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-20s %s\n", $$1, $$2}'
 
-check-env: ## Check required tools (Relate is optional until the real store lands)
+check-env: ## Check required tools and the pinned Relate version
 	@ok=1; \
 	for t in git curl $(PYTHON); do \
 	  if command -v $$t >/dev/null 2>&1; then echo "  ok       $$t"; else echo "  MISSING  $$t"; ok=0; fi; \
 	done; \
 	$(PYTHON) -c 'import sys; sys.exit(0 if sys.version_info >= (3, 10) else 1)' \
 	  && echo "  ok       python >= 3.10" || { echo "  MISSING  python >= 3.10"; ok=0; }; \
-	if command -v relate >/dev/null 2>&1; then echo "  ok       relate ($$(relate --version 2>/dev/null | head -n 1))"; \
-	else echo "  warn     relate not installed (not needed for the stub stage)"; fi; \
+	if [ -n "$(RELATE)" ]; then \
+	  v="$$("$(RELATE)" --version 2>/dev/null | head -n 1)"; \
+	  case "$$v" in \
+	    *"v$(RELATE_PIN)") echo "  ok       relate $$v ($(RELATE))";; \
+	    *) echo "  warn     relate is '$$v' at $(RELATE); this project is pinned to v$(RELATE_PIN) (see ops/RUNBOOK.md)";; \
+	  esac; \
+	else \
+	  if [ "$(REQUIRE_RELATE)" = 1 ]; then echo "  MISSING  relate v$(RELATE_PIN)"; ok=0; \
+	  else echo "  warn     relate not installed (not needed for the stub stage)"; fi; \
+	  echo "           install: curl -sSfL https://relatedb.ai/install.sh | bash   (details: ops/RUNBOOK.md)"; \
+	fi; \
 	[ $$ok = 1 ] || { echo "Missing required tools, see ops/RUNBOOK.md"; exit 1; }
 
 build-info: ## Write ops/build/build-info.json (git SHA, Relate version, dataset ID)
