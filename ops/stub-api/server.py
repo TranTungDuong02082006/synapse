@@ -5,10 +5,14 @@ Dev/test only. It serves the v1 API contract from a fixture JSON file so the
 deploy pipeline (make demo, smoke tests, health checks) can be built before
 the real backend and Relate store exist. Python standard library only.
 
+The fixture has the shape of backend/contracts/http-v1.example.json
+(`dataset_id`, `cases`, `details`), and the ID and error rules mirror
+backend/synapse_backend/api.py, so the stub and the real API are swappable.
+
 Endpoints:
-  GET /healthz                                        200 when the fixture is loaded, else 503
+  GET /healthz                                        200 {status: ready, dataset_id} when loaded, else 503
   GET /api/v1/cases                                   [{case_id, title, correct}]
-  GET /api/v1/cases/{case_id}                         full case
+  GET /api/v1/cases/{case_id}                         full case detail
   GET /api/v1/cases/{case_id}/features/{fid}/related  [{case_id, title, correct}]
   GET /<anything else>                                static file from --web-dir
 
@@ -28,9 +32,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
-# Draft ID formats, to be confirmed when the v1 contract is locked.
-CASE_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
-FEATURE_ID_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}:\d{1,3}:\d{1,7}$")
+# Same rule as ID_PATTERN in backend/synapse_backend/api.py.
+ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
 
 ROUTE_CASES = re.compile(r"^/api/v1/cases/?$")
 ROUTE_CASE = re.compile(r"^/api/v1/cases/(?P<cid>[^/]+)/?$")
@@ -47,16 +50,15 @@ class Store:
         self.cases: dict[str, dict] = {}
         try:
             data = json.loads(fixture.read_text(encoding="utf-8"))
-            if data.get("schema_version") != 1:
-                raise ValueError(f"unsupported schema_version {data.get('schema_version')!r}")
-            for case in data["cases"]:
-                self.cases[case["case_id"]] = case
-            self.dataset_id = data.get("dataset_id")
+            details = data["details"]
+            for summary in data["cases"]:
+                self.cases[summary["case_id"]] = details[summary["case_id"]]
+            self.dataset_id = data["dataset_id"]
             self.ready = True
         except FileNotFoundError:
             self.error = f"fixture not found: {fixture}"
         except (OSError, ValueError, KeyError, TypeError) as exc:
-            self.error = f"fixture invalid: {exc}"
+            self.error = f"fixture invalid: {type(exc).__name__}: {exc}"
 
     @staticmethod
     def summary(case: dict) -> dict:
@@ -122,8 +124,9 @@ def make_handler(store: Store, web_dir: Path, build_info: dict | None):
 
         def _healthz(self) -> None:
             if not store.ready:
-                return self._json(503, {"status": "unavailable", "code": "store_unavailable", "message": store.error})
-            self._json(200, {"status": "ok", "dataset_id": store.dataset_id, "build": build_info})
+                return self._error(503, "store_unavailable", store.error)
+            # The real API returns {status, dataset_id}; `build` is a stub-only extra for now.
+            self._json(200, {"status": "ready", "dataset_id": store.dataset_id, "build": build_info})
 
         def _api(self, path: str) -> None:
             if not store.ready:
@@ -137,19 +140,18 @@ def make_handler(store: Store, web_dir: Path, build_info: dict | None):
                 return self._error(404, "not_found", f"no such endpoint: {path}")
 
             case_id = unquote(m.group("cid"))
-            if not CASE_ID_RE.match(case_id):
-                return self._error(400, "invalid_case_id", f"malformed case_id: {case_id!r}")
-            if case_id not in store.cases:
-                return self._error(404, "case_not_found", f"unknown case_id: {case_id}")
+            feature_id = unquote(m.group("fid")) if "fid" in m.groupdict() else None
+            for value in (case_id, feature_id):
+                if value is not None and not ID_RE.match(value):
+                    return self._error(400, "invalid_id", f"malformed ID: {value!r}")
 
-            if "fid" not in m.groupdict():
+            if feature_id is None:
+                if case_id not in store.cases:
+                    return self._error(404, "case_not_found", f"unknown case_id: {case_id}")
                 return self._json(200, store.cases[case_id])
 
-            feature_id = unquote(m.group("fid"))
-            if not FEATURE_ID_RE.match(feature_id):
-                return self._error(400, "invalid_feature_id", f"malformed feature_id: {feature_id!r}")
-            if feature_id not in store.path_features(store.cases[case_id]):
-                return self._error(404, "feature_not_found", f"feature {feature_id} is not on a path of {case_id}")
+            if case_id not in store.cases or feature_id not in store.path_features(store.cases[case_id]):
+                return self._error(404, "case_or_feature_not_found", f"unknown case {case_id} or feature {feature_id}")
             return self._json(200, store.related(case_id, feature_id))
 
         def _static(self, path: str) -> None:

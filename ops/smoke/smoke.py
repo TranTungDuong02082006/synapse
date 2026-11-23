@@ -1,8 +1,12 @@
 #!/usr/bin/env python3
 """Smoke test for the Synapse v1 HTTP contract. Works against the stub or the real API.
 
-  smoke.py --base http://127.0.0.1:8080                       # store loaded: full contract check
+  smoke.py --base http://127.0.0.1:8080                       # store loaded: contract check
+  smoke.py --base http://127.0.0.1:8080 --release             # also require the MVP data (fail+correct pair, shared feature)
+  smoke.py --base http://127.0.0.1:8000 --api-only            # real backend alone: skip the web page check
   smoke.py --base http://127.0.0.1:8081 --expect-unavailable  # store missing: health and API return 503
+
+Field names follow backend/contracts/http-v1.example.json on the ai-backend branch.
 
 IDs are discovered from /api/v1/cases, so nothing is hard-coded to the fixture.
 Exit code 0 means every check passed. Python standard library only.
@@ -18,6 +22,7 @@ import urllib.request
 from urllib.parse import quote
 
 failures: list[str] = []
+warnings: list[str] = []
 
 
 def get(base: str, path: str) -> tuple[int, object, str]:
@@ -40,18 +45,28 @@ def check(name: str, ok: bool, detail: str = "") -> None:
         failures.append(name)
 
 
+def require(name: str, ok: bool, release: bool, detail: str = "") -> None:
+    """A check that is a failure in --release mode and a warning otherwise."""
+    if release or ok:
+        return check(name, ok, detail)
+    print(f"  WARN  {name}  (required for release)")
+    warnings.append(name)
+
+
 def is_error_shape(body: object) -> bool:
     return isinstance(body, dict) and isinstance(body.get("code"), str) and isinstance(body.get("message"), str)
 
 
-def run_available(base: str) -> None:
+def run_available(base: str, api_only: bool, release: bool) -> None:
     status, body, _ = get(base, "/healthz")
-    check("GET /healthz -> 200", status == 200, f"got {status}: {body}")
+    check("GET /healthz -> 200 ready with dataset_id", status == 200 and isinstance(body, dict)
+          and body.get("status") == "ready" and bool(body.get("dataset_id")), f"got {status}: {body}")
     if isinstance(body, dict):
         print(f"        dataset_id={body.get('dataset_id')} build={json.dumps(body.get('build'))}")
 
-    status, body, _ = get(base, "/")
-    check("GET / serves the web app", status == 200 and isinstance(body, str) and "<html" in body.lower(), f"got {status}")
+    if not api_only:
+        status, body, _ = get(base, "/")
+        check("GET / serves the web app (same origin)", status == 200 and isinstance(body, str) and "<html" in body.lower(), f"got {status}")
 
     status, cases, _ = get(base, "/api/v1/cases")
     check("GET /api/v1/cases -> 200 list", status == 200 and isinstance(cases, list), f"got {status}")
@@ -64,7 +79,7 @@ def run_available(base: str) -> None:
     )
     ids = [c["case_id"] for c in cases]
     check("case IDs are unique", len(ids) == len(set(ids)))
-    check("at least one failing and one correct case", {False, True} <= {c.get("correct") for c in cases})
+    require("at least one failing and one correct case", {False, True} <= {c.get("correct") for c in cases}, release)
 
     feature_hits: list[tuple[str, str]] = []
     for cid in ids:
@@ -72,7 +87,8 @@ def run_available(base: str) -> None:
         check(f"GET /api/v1/cases/{cid} -> 200", status == 200 and isinstance(case, dict), f"got {status}")
         if not isinstance(case, dict):
             continue
-        required = {"case_id", "turns", "old_fact", "new_fact", "answer", "eta", "paths", "evidence"}
+        required = {"case_id", "title", "correct", "actual_answer", "expected_answer",
+                    "turns", "old_fact", "new_fact", "eta", "paths", "evidence"}
         missing = required - case.keys()
         check(f"  {cid} has required fields", not missing, f"missing {sorted(missing)}")
         eta = case.get("eta")
@@ -87,7 +103,7 @@ def run_available(base: str) -> None:
     for cid, fid in feature_hits:
         by_feature.setdefault(fid, set()).add(cid)
     shared = [(fid, cids) for fid, cids in by_feature.items() if len(cids) >= 2]
-    check("at least one feature is shared across case paths", bool(shared))
+    require("at least one feature is shared across case paths", bool(shared), release)
     if shared:
         fid, cids = shared[0]
         cid = sorted(cids)[0]
@@ -119,11 +135,16 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--base", default="http://127.0.0.1:8080")
     ap.add_argument("--expect-unavailable", action="store_true")
+    ap.add_argument("--api-only", action="store_true", help="skip the same-origin web page check")
+    ap.add_argument("--release", action="store_true", help="treat MVP data requirements as failures")
     args = ap.parse_args()
 
     print(f"Smoke test against {args.base} ({'store missing' if args.expect_unavailable else 'store loaded'})")
     try:
-        (run_unavailable if args.expect_unavailable else run_available)(args.base)
+        if args.expect_unavailable:
+            run_unavailable(args.base)
+        else:
+            run_available(args.base, args.api_only, args.release)
     except urllib.error.URLError as err:
         print(f"  FAIL  cannot reach {args.base}: {err.reason}")
         return 2
@@ -131,7 +152,7 @@ def main() -> int:
     if failures:
         print(f"\n{len(failures)} check(s) failed.")
         return 1
-    print("\nAll checks passed.")
+    print(f"\nAll checks passed{f' ({len(warnings)} release warning(s))' if warnings else ''}.")
     return 0
 
 

@@ -11,7 +11,7 @@ Owner: Mingpham (`deploy-server`). Tasks OPS-1 and OPS-2 in [the MVP roadmap](..
 | | Stub stage (now) | Release (target) |
 |---|---|---|
 | OS | macOS arm64 (tested: macOS 15.5) | macOS arm64, Linux x86_64/arm64 — confirm at kickoff |
-| Python | ≥ 3.10, standard library only | TBD by `backend/` (`uv` expected) |
+| Python | ≥ 3.10, standard library only | ≥ 3.11 with `uv` (backend `pyproject.toml`) |
 | Node | not needed | TBD by `web/` |
 | Relate CLI | optional | required, pinned version recorded in `build-info.json` |
 | GPU / model weights / API key | not needed | not needed |
@@ -54,29 +54,58 @@ python3 ops/smoke/smoke.py --base http://127.0.0.1:8080
 
 It discovers case and feature IDs from `/api/v1/cases`, so it works on real data unchanged.
 
-## What the stub implements (v1 contract, draft)
+## What the stub implements (v1 contract)
+
+The stub follows the backend's contract on the `ai-backend` branch (commit `60fe37b`):
+`backend/contracts/http-v1.example.json` is copied verbatim as `ops/stub-api/fixtures/v1.json`, and
+the ID and error rules mirror `backend/synapse_backend/api.py`. When the backend changes its
+example, copy it again: `git show origin/ai-backend:backend/contracts/http-v1.example.json > ops/stub-api/fixtures/v1.json`.
 
 | Request | Response |
 |---|---|
-| `GET /healthz` | `200 {"status":"ok","dataset_id","build"}` once data is loaded; `503 {"status":"unavailable","code","message"}` otherwise |
+| `GET /healthz` | `200 {"status":"ready","dataset_id"}` once data is loaded; `503 {code, message}` otherwise. The stub also returns `build` (see open items) |
 | `GET /api/v1/cases` | `[{case_id, title, correct}]`, `[]` when empty |
-| `GET /api/v1/cases/{case_id}` | Turns, `old_fact` / `new_fact`, `answer`, `eta`, `paths`, `evidence` |
-| `GET /api/v1/cases/{case_id}/features/{feature_id}/related` | Other cases with that feature on a published path, each once, current case excluded |
-| Errors | `{code, message}`: `400` malformed ID, `404` unknown ID, `503` store not ready, `405` non-GET |
-| Anything else | Static files from `WEB_DIR`; unknown routes without a file extension fall back to `index.html` |
+| `GET /api/v1/cases/{case_id}` | `case_id, title, correct, actual_answer, expected_answer, turns[], old_fact, new_fact, eta, paths[], evidence[]` |
+| `GET /api/v1/cases/{case_id}/features/{feature_id}/related` | Other cases with that feature on a published path, each once, current case excluded; `[]` if none |
+| Errors | `{code, message}`: `400 invalid_id` (IDs must match `[A-Za-z0-9_-]{1,128}`), `404 case_not_found` / `case_or_feature_not_found`, `503 store_unavailable`, `405` non-GET (stub only) |
+| Anything else | Static files from `WEB_DIR`; unknown routes without a file extension fall back to `index.html` (stub only) |
 
-**Draft choices to confirm at kickoff** (change them in `ops/stub-api/server.py` and the fixture in the same PR as the contract doc):
-- `case_id` format: `^[a-z0-9][a-z0-9_-]{0,63}$`, e.g. `update-001`
-- `feature_id` format: `<transcoder>:<layer>:<index>`, e.g. `gs2-16k:18:877`. It is URL-safe, so it fits in the path.
-- Field names inside the case response (`token_span`, `paths[].nodes[]`, `evidence[]`, `margin_before/after`, `delta`, `precomputed`, `run_log_ref`).
-- Whether an unknown-but-well-formed `feature_id` on `/related` returns `404` (stub) or `[]`.
+## Smoke test modes
+
+| Flags | Use |
+|---|---|
+| _(none)_ | Contract check. Missing MVP data (fail+correct pair, shared feature) is a warning |
+| `--release` | Same, but missing MVP data fails. Use for the final gate |
+| `--api-only` | Skip the same-origin web page check, for the backend running alone |
+| `--expect-unavailable` | Check `/healthz` and the API return `503` |
+
+Verified on 23/11 against the real FastAPI app from `ai-backend@60fe37b` with an in-memory adapter over
+its example: `--api-only --release` passes; a missing store and a wrong `SYNAPSE_DATASET_ID` both give `503`.
+
+## Real backend (from `ai-backend`, needs `graph/` from the `database` branch)
+
+```bash
+uv sync --locked --project backend
+SYNAPSE_STORE_PATH=path/to/atlas.rl SYNAPSE_DATASET_ID=synapse-update-pilot \
+  uv run --no-sync --project backend python -m uvicorn synapse_backend.api:create_app \
+  --factory --app-dir backend --host 127.0.0.1
+```
+
+The backend does not serve the web build, so the release needs a same-origin layer in front of it
+(reverse proxy, or the API mounting `web/dist`). Not decided yet.
+
+## Open items to raise with the team
+
+- **Build stamp in `/healthz`:** ask AI/backend to add an optional `build` field (Git SHA, Relate version) to the `Health` model, or serve `build-info.json` as a static file, so a running release proves its revision.
+- **Same-origin layer:** proxy in front of uvicorn vs. FastAPI serving `web/dist`.
+- **Python:** the backend needs ≥ 3.11 and `uv`; the stub runs on ≥ 3.10.
 
 ## Troubleshooting
 
 | Symptom | Cause / fix |
 |---|---|
 | `/healthz` returns 503, log says `fixture not found` | The data file path is wrong or the dataset was not fetched. Check `FIXTURE=` |
-| `/healthz` returns 503, log says `unsupported schema_version` | The data package is not v1 |
+| `/healthz` returns 503, log says `fixture invalid` | The file is not in the `http-v1.example.json` shape (`dataset_id`, `cases`, `details`) |
 | `Address already in use` | Another process holds the port: `lsof -i :8080`, or run `PORT=9000 make demo` |
 | `relate: command not found` | `~/.local/bin` is not on `PATH` (see Install) |
 | `build-info.json` shows `"git_dirty": true` | Uncommitted changes. Release builds must be built from a clean commit |
