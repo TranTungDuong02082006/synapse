@@ -12,6 +12,7 @@ Built for the **Relate by Neo4j Hackathon** (Nov 11 – Dec 11, 2026).
 
 - [Research proposal](docs/01-research-proposal.md) — math core (temporal decomposition of attribution graphs, turn reliance, memory flow, cross-prompt aggregation, evidence protocol), hypotheses, experiments, gate experiments.
 - [Product proposal](docs/02-product-proposal.md) — three pillars (Memory Timeline, Cross-prompt Atlas, Evidence Agent), architecture, Relate schema, MCP tools, UI, plan.
+- [Hackathon MVP implementation roadmap](docs/03-mvp-implementation-roadmap.md) — four branches, handoff contracts, acceptance evidence, and submission gates.
 - [Background literature review](reports/) and [research notes](research_notes/).
 
 ## Planned stack
