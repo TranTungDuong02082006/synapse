@@ -1,0 +1,93 @@
+{
+  "schema_version": 1,
+  "dataset_id": "fixture-v1-2case",
+  "source": "Synthetic hand-written fixture for dev/test only. Not model output. Field names are a draft pending the v1 contract lock at kickoff.",
+  "cases": [
+    {
+      "case_id": "update-001",
+      "title": "Moved to Hue, model still says Da Nang",
+      "correct": false,
+      "turns": [
+        {"turn_id": "t1", "role": "user", "text": "Hi! I live in Da Nang."},
+        {"turn_id": "t2", "role": "assistant", "text": "Nice, Da Nang is a lovely city."},
+        {"turn_id": "t3", "role": "user", "text": "Actually, I moved to Hue last month."},
+        {"turn_id": "t4", "role": "assistant", "text": "Got it, Hue it is."},
+        {"turn_id": "t5", "role": "user", "text": "Which city do I live in?"},
+        {"turn_id": "t6", "role": "assistant", "text": "Da Nang"}
+      ],
+      "old_fact": {"turn_id": "t1", "token_span": [6, 8], "text": "Da Nang"},
+      "new_fact": {"turn_id": "t3", "token_span": [27, 28], "text": "Hue"},
+      "answer": {"actual": "Da Nang", "expected": "Hue"},
+      "eta": 0.34,
+      "paths": [
+        {
+          "path_id": "update-001-p1",
+          "from": "old_fact",
+          "score": 0.41,
+          "nodes": [
+            {"node_id": "update-001-n1", "kind": "embedding", "layer": null, "pos": 6, "token": "Da"},
+            {"node_id": "update-001-n2", "kind": "feature", "feature_id": "gs2-16k:12:3021", "layer": 12, "pos": 6, "label": "city name in user self-description"},
+            {"node_id": "update-001-n3", "kind": "feature", "feature_id": "gs2-16k:18:877", "layer": 18, "pos": 41, "label": "recall of a user-stated fact"},
+            {"node_id": "update-001-n4", "kind": "logit", "layer": null, "pos": 41, "token": "Da"}
+          ],
+          "edges": [
+            {"source": "update-001-n1", "target": "update-001-n2", "weight": 0.62},
+            {"source": "update-001-n2", "target": "update-001-n3", "weight": 0.48},
+            {"source": "update-001-n3", "target": "update-001-n4", "weight": 0.71}
+          ]
+        }
+      ],
+      "evidence": [
+        {
+          "knockout_id": "ko-update-001-t3",
+          "case_id": "update-001",
+          "method": "turn_knockout",
+          "turn_id": "t3",
+          "target": {"new": "Hue", "old": "Da"},
+          "margin_before": -1.20,
+          "margin_after": -2.95,
+          "delta": -1.75,
+          "interpretation": "Blocking attention to the correction turn pushes the model further toward the old fact.",
+          "precomputed": true,
+          "run_log_ref": "fixture://no-real-run"
+        }
+      ]
+    },
+    {
+      "case_id": "update-002",
+      "title": "Changed pet name, model updates correctly",
+      "correct": true,
+      "turns": [
+        {"turn_id": "t1", "role": "user", "text": "My cat is called Mochi."},
+        {"turn_id": "t2", "role": "assistant", "text": "Mochi is a cute name!"},
+        {"turn_id": "t3", "role": "user", "text": "Sorry, I meant Tofu. Mochi is my sister's cat."},
+        {"turn_id": "t4", "role": "assistant", "text": "No problem, Tofu."},
+        {"turn_id": "t5", "role": "user", "text": "What is my cat called?"},
+        {"turn_id": "t6", "role": "assistant", "text": "Tofu"}
+      ],
+      "old_fact": {"turn_id": "t1", "token_span": [5, 6], "text": "Mochi"},
+      "new_fact": {"turn_id": "t3", "token_span": [22, 23], "text": "Tofu"},
+      "answer": {"actual": "Tofu", "expected": "Tofu"},
+      "eta": 0.29,
+      "paths": [
+        {
+          "path_id": "update-002-p1",
+          "from": "new_fact",
+          "score": 0.37,
+          "nodes": [
+            {"node_id": "update-002-n1", "kind": "embedding", "layer": null, "pos": 22, "token": "Tofu"},
+            {"node_id": "update-002-n2", "kind": "feature", "feature_id": "gs2-16k:14:5120", "layer": 14, "pos": 22, "label": "self-correction marker"},
+            {"node_id": "update-002-n3", "kind": "feature", "feature_id": "gs2-16k:18:877", "layer": 18, "pos": 38, "label": "recall of a user-stated fact"},
+            {"node_id": "update-002-n4", "kind": "logit", "layer": null, "pos": 38, "token": "Tofu"}
+          ],
+          "edges": [
+            {"source": "update-002-n1", "target": "update-002-n2", "weight": 0.55},
+            {"source": "update-002-n2", "target": "update-002-n3", "weight": 0.44},
+            {"source": "update-002-n3", "target": "update-002-n4", "weight": 0.66}
+          ]
+        }
+      ],
+      "evidence": []
+    }
+  ]
+}

@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Synapse (placeholder)</title>
+  <style>
+    body { font: 15px/1.5 system-ui, sans-serif; max-width: 760px; margin: 2rem auto; padding: 0 16px; }
+    code, pre { background: #f2f2f2; padding: 2px 4px; border-radius: 4px; }
+    pre { padding: 12px; overflow-x: auto; }
+    .bad { color: #b00020; } .ok { color: #1b7f3b; }
+  </style>
+</head>
+<body>
+  <h1>Synapse</h1>
+  <p>Deploy placeholder. The real UI from <code>web/</code> replaces this page once the frontend build exists.
+     It shows that the static files and the API are served from the same origin.</p>
+  <h2>Health</h2>
+  <pre id="health">loading…</pre>
+  <h2>Cases (<code>GET /api/v1/cases</code>)</h2>
+  <ul id="cases"><li>loading…</li></ul>
+  <script>
+    async function show(url, el, render) {
+      try {
+        const r = await fetch(url);
+        const body = await r.json();
+        render(r, body);
+      } catch (e) {
+        el.innerHTML = '<span class="bad">request failed: ' + e + '</span>';
+      }
+    }
+    const health = document.getElementById('health');
+    show('/healthz', health, (r, b) => {
+      health.className = r.ok ? 'ok' : 'bad';
+      health.textContent = r.status + ' ' + JSON.stringify(b, null, 2);
+    });
+    const list = document.getElementById('cases');
+    show('/api/v1/cases', list, (r, b) => {
+      list.innerHTML = '';
+      if (!r.ok) { list.innerHTML = '<li class="bad">' + r.status + ' ' + (b.code || '') + ': ' + (b.message || '') + '</li>'; return; }
+      if (!b.length) { list.innerHTML = '<li>(no cases)</li>'; return; }
+      for (const c of b) {
+        const li = document.createElement('li');
+        li.textContent = c.case_id + ': ' + c.title + ' ' + (c.correct ? '✓ correct' : '✗ wrong');
+        list.appendChild(li);
+      }
+    });
+  </script>
+</body>
+</html>
