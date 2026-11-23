@@ -1,0 +1,4 @@
+circuit-tracer==0.5.4
+nnsight==0.8.3
+transformers==4.57.3
+torch>=2.6,<3

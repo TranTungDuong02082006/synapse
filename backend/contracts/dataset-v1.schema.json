@@ -1,0 +1,436 @@
+{
+  "$defs": {
+    "Case": {
+      "additionalProperties": false,
+      "properties": {
+        "case_id": {
+          "title": "Case Id",
+          "type": "string"
+        },
+        "title": {
+          "title": "Title",
+          "type": "string"
+        },
+        "actual_answer": {
+          "title": "Actual Answer",
+          "type": "string"
+        },
+        "expected_answer": {
+          "title": "Expected Answer",
+          "type": "string"
+        },
+        "correct": {
+          "title": "Correct",
+          "type": "boolean"
+        },
+        "input_token_ids": {
+          "items": {
+            "type": "integer"
+          },
+          "minItems": 1,
+          "title": "Input Token Ids",
+          "type": "array"
+        },
+        "turns": {
+          "items": {
+            "$ref": "#/$defs/Turn"
+          },
+          "minItems": 2,
+          "title": "Turns",
+          "type": "array"
+        },
+        "old_fact": {
+          "$ref": "#/$defs/Fact"
+        },
+        "new_fact": {
+          "$ref": "#/$defs/Fact"
+        },
+        "logit_node_id": {
+          "title": "Logit Node Id",
+          "type": "string"
+        },
+        "eta": {
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Eta",
+          "type": "number"
+        },
+        "nodes": {
+          "items": {
+            "$ref": "#/$defs/Node"
+          },
+          "title": "Nodes",
+          "type": "array"
+        },
+        "edges": {
+          "items": {
+            "$ref": "#/$defs/Edge"
+          },
+          "title": "Edges",
+          "type": "array"
+        },
+        "evidence": {
+          "items": {
+            "$ref": "#/$defs/Knockout"
+          },
+          "title": "Evidence",
+          "type": "array"
+        }
+      },
+      "required": [
+        "case_id",
+        "title",
+        "actual_answer",
+        "expected_answer",
+        "correct",
+        "input_token_ids",
+        "turns",
+        "old_fact",
+        "new_fact",
+        "logit_node_id",
+        "eta",
+        "nodes",
+        "edges"
+      ],
+      "title": "Case",
+      "type": "object"
+    },
+    "Edge": {
+      "additionalProperties": false,
+      "properties": {
+        "source_id": {
+          "title": "Source Id",
+          "type": "string"
+        },
+        "target_id": {
+          "title": "Target Id",
+          "type": "string"
+        },
+        "weight": {
+          "title": "Weight",
+          "type": "number"
+        }
+      },
+      "required": [
+        "source_id",
+        "target_id",
+        "weight"
+      ],
+      "title": "Edge",
+      "type": "object"
+    },
+    "Fact": {
+      "additionalProperties": false,
+      "properties": {
+        "turn_id": {
+          "title": "Turn Id",
+          "type": "string"
+        },
+        "text": {
+          "title": "Text",
+          "type": "string"
+        },
+        "span": {
+          "$ref": "#/$defs/Span"
+        },
+        "answer_token_id": {
+          "minimum": 0,
+          "title": "Answer Token Id",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "turn_id",
+        "text",
+        "span",
+        "answer_token_id"
+      ],
+      "title": "Fact",
+      "type": "object"
+    },
+    "Knockout": {
+      "additionalProperties": false,
+      "properties": {
+        "evidence_id": {
+          "title": "Evidence Id",
+          "type": "string"
+        },
+        "case_id": {
+          "title": "Case Id",
+          "type": "string"
+        },
+        "turn_id": {
+          "title": "Turn Id",
+          "type": "string"
+        },
+        "method": {
+          "default": "turn_attention_knockout",
+          "title": "Method",
+          "type": "string"
+        },
+        "before": {
+          "$ref": "#/$defs/Scores"
+        },
+        "after": {
+          "$ref": "#/$defs/Scores"
+        },
+        "delta": {
+          "title": "Delta",
+          "type": "number"
+        },
+        "log_ref": {
+          "title": "Log Ref",
+          "type": "string"
+        },
+        "conclusion": {
+          "const": "inconclusive",
+          "default": "inconclusive",
+          "title": "Conclusion",
+          "type": "string"
+        }
+      },
+      "required": [
+        "evidence_id",
+        "case_id",
+        "turn_id",
+        "before",
+        "after",
+        "delta",
+        "log_ref"
+      ],
+      "title": "Knockout",
+      "type": "object"
+    },
+    "Node": {
+      "additionalProperties": false,
+      "properties": {
+        "node_id": {
+          "title": "Node Id",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "embedding",
+            "feature",
+            "error",
+            "logit"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "position": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Position"
+        },
+        "feature_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Feature Id"
+        },
+        "layer": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Layer"
+        },
+        "feature_index": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Feature Index"
+        },
+        "token_id": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Token Id"
+        }
+      },
+      "required": [
+        "node_id",
+        "kind",
+        "position"
+      ],
+      "title": "Node",
+      "type": "object"
+    },
+    "Revision": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "revision": {
+          "title": "Revision",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "revision"
+      ],
+      "title": "Revision",
+      "type": "object"
+    },
+    "Scores": {
+      "additionalProperties": false,
+      "properties": {
+        "old": {
+          "title": "Old",
+          "type": "number"
+        },
+        "new": {
+          "title": "New",
+          "type": "number"
+        }
+      },
+      "required": [
+        "old",
+        "new"
+      ],
+      "title": "Scores",
+      "type": "object"
+    },
+    "Span": {
+      "additionalProperties": false,
+      "properties": {
+        "start": {
+          "minimum": 0,
+          "title": "Start",
+          "type": "integer"
+        },
+        "end": {
+          "exclusiveMinimum": 0,
+          "title": "End",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "start",
+        "end"
+      ],
+      "title": "Span",
+      "type": "object"
+    },
+    "Turn": {
+      "additionalProperties": false,
+      "properties": {
+        "turn_id": {
+          "title": "Turn Id",
+          "type": "string"
+        },
+        "role": {
+          "title": "Role",
+          "type": "string"
+        },
+        "text": {
+          "title": "Text",
+          "type": "string"
+        },
+        "span": {
+          "$ref": "#/$defs/Span"
+        }
+      },
+      "required": [
+        "turn_id",
+        "role",
+        "text",
+        "span"
+      ],
+      "title": "Turn",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "const": 1,
+      "title": "Schema Version",
+      "type": "integer"
+    },
+    "dataset_id": {
+      "title": "Dataset Id",
+      "type": "string"
+    },
+    "source": {
+      "title": "Source",
+      "type": "string"
+    },
+    "seed": {
+      "title": "Seed",
+      "type": "integer"
+    },
+    "model": {
+      "$ref": "#/$defs/Revision"
+    },
+    "tokenizer": {
+      "$ref": "#/$defs/Revision"
+    },
+    "transcoder": {
+      "$ref": "#/$defs/Revision"
+    },
+    "tracing": {
+      "additionalProperties": true,
+      "title": "Tracing",
+      "type": "object"
+    },
+    "cases": {
+      "items": {
+        "$ref": "#/$defs/Case"
+      },
+      "minItems": 1,
+      "title": "Cases",
+      "type": "array"
+    }
+  },
+  "required": [
+    "schema_version",
+    "dataset_id",
+    "source",
+    "seed",
+    "model",
+    "tokenizer",
+    "transcoder",
+    "tracing",
+    "cases"
+  ],
+  "title": "Dataset",
+  "type": "object"
+}
