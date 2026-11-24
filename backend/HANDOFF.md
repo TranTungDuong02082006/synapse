@@ -1,6 +1,6 @@
 # Synapse MVP handoff
 
-Status at this commit. The read-only HTTP API passes its contract tests with a stub. A measured Gemma 3 1B IT FP32 graph is bundled in [artifacts/pilot/](artifacts/pilot/) for the first Relate integration. The verified graph has one correct case, `update-0`, with 420 nodes, 24,304 edges and an attribution path from the corrected fact to the predicted token. Its measurements include zero knockouts. [Kaggle source run](https://www.kaggle.com/code/mingphm/synapse-update-cuda-1b/versions/2)
+The read-only HTTP API passes its contract tests and has been exercised with the measured Relate store. The original Gemma 3 1B IT FP32 pilot remains in [artifacts/pilot/](artifacts/pilot/) for reproducibility. It has one correct case, `update-0`, with 420 nodes, 24,304 edges and a path from the corrected fact to the predicted token. [Original Kaggle pilot](https://www.kaggle.com/code/mingphm/synapse-update-cuda-1b/versions/2)
 
 | Branch and owner | Start here | Next acceptance evidence |
 | --- | --- | --- |
@@ -10,3 +10,5 @@ Status at this commit. The read-only HTTP API passes its contract tests with a s
 | `ai-backend` · TranTungDuong02082006 | Run the expanded Update suite on the same 1B FP32 configuration. Use the ship-ready dataset gate only when there is a correct answer and an observed stale answer. | Publish both measured graphs and one turn knockout with the before/after scores and raw log. Agree with Long Ha on an actual shared path feature, then smoke-test the API on that store. |
 
 The one-case artifact unblocks database, API and frontend integration today. The [roadmap](../docs/03-mvp-implementation-roadmap.md) still requires measured cross-case retrieval and knockout for MVP acceptance.
+
+The local integration includes the importer and read-store adapter under `graph/`, the Timeline under `web/`, and `make demo`. The default demo now imports [the measured delay pair](artifacts/delay/) as `synapse-update-delay-v1`. It includes the stale case `update-16`, its measured knockout, and the correct case `update-20`. The shared-feature query passes with a two-case fixture. The measured pair currently has no shared published-path feature, so final related-case acceptance is still open. [Source Kaggle run](https://www.kaggle.com/code/mingphm/synapse-update-cuda-delay)

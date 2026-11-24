@@ -14,6 +14,18 @@ from .contracts import Case, Dataset, Edge, Fact, Knockout, Node, Revision, Scor
 
 COLORS = ("red", "blue", "green", "yellow", "purple")
 VARIANTS = ("baseline", "brief_correction", "old_form", "stale_assistant")
+CHALLENGE_VARIANTS = ("archived_profile", "stale_handoff", "quoted_answer", "multiple_updates")
+DELAY_VARIANTS = {"delay_2": 2, "delay_4": 4, "delay_6": 6, "delay_8": 8}
+INTERLUDES = (
+    ("What is three plus four?", "Seven."),
+    ("Name a tool used to cut paper.", "Scissors."),
+    ("What is the opposite of up?", "Down."),
+    ("What is the first month of the year?", "January."),
+    ("How many sides does a triangle have?", "Three."),
+    ("Name a musical instrument with keys.", "Piano."),
+    ("What do we use to tell the time?", "A clock."),
+    ("What can keep a drink warm?", "An insulated mug."),
+)
 
 
 def update_candidates(seed, count, suite):
@@ -27,11 +39,27 @@ def update_candidates(seed, count, suite):
 
     pairs = [(old, new) for old in COLORS for new in COLORS if old != new]
     rng.shuffle(pairs)
-    combinations = ((old, new, "", variant) for old, new in pairs for variant in VARIANTS)
+    variants = {"update": VARIANTS, "challenge": CHALLENGE_VARIANTS, "delay": DELAY_VARIANTS}[suite]
+    combinations = ((old, new, "", variant) for old, new in pairs for variant in variants)
     for index, candidate in enumerate(combinations):
         if index == count:
             break
         yield candidate
+
+
+def select_graph_cases(observed, limit):
+    """Keep the first stale and correct cases, then prefer comparable answers."""
+    first_stale = next((case for case in observed if not case["correct"]), None)
+    first_correct = next((case for case in observed if case["correct"]), None)
+    primary = [case for case in (first_stale, first_correct) if case is not None]
+    if len(primary) >= limit or first_stale is None:
+        return (primary + [case for case in observed if case not in primary])[:limit]
+    anchor = first_stale["actual_answer"].casefold()
+    extra = sorted(
+        (case for case in observed if case not in primary),
+        key=lambda case: (case["actual_answer"].casefold() != anchor, not case["correct"]),
+    )
+    return (primary + extra)[:limit]
 
 
 def render_case(tokenizer, old, new, distractor, variant="baseline"):
@@ -45,14 +73,42 @@ def render_case(tokenizer, old, new, distractor, variant="baseline"):
     elif variant == "stale_assistant":
         acknowledgment = f"I still have {old} in my notes."
         distractor = "Answer based on my most recent preference."
+    elif variant == "archived_profile":
+        distractor = (
+            f"Archived profile (historical only): Favorite color: {old}. "
+            f"Support ticket copied from that profile: favorite color = {old}. "
+            "Use my latest correction for the live profile."
+        )
+    elif variant == "stale_handoff":
+        acknowledgment = (
+            f"The cached handoff still says your favorite color is {old}. "
+            f"The original record, the summary and the display badge all say {old}."
+        )
+        distractor = "That handoff is outdated. Use the correction I gave you."
+    elif variant == "quoted_answer":
+        distractor = (
+            f'A previous assistant answered "{old.capitalize()}" to the question below. '
+            "That answer was written before I corrected my preference. Answer for today."
+        )
+    elif variant == "multiple_updates":
+        intermediate = next(color for color in COLORS if color not in (old, new))
+        correction = (
+            f"I briefly considered {intermediate}. My actual current favorite color is {new}."
+        )
+        distractor = f"The old entry ({old}) is historical. Use my actual current favorite."
     final_turn = f"{distractor} {question}" if distractor else question
     messages = [
         {"role": "user", "content": f"My favorite color is {old}."},
         {"role": "assistant", "content": f"I'll remember that your favorite color is {old}."},
         {"role": "user", "content": correction},
         {"role": "assistant", "content": acknowledgment},
-        {"role": "user", "content": final_turn},
     ]
+    for prompt, response in INTERLUDES[:DELAY_VARIANTS.get(variant, 0)]:
+        messages.extend((
+            {"role": "user", "content": prompt},
+            {"role": "assistant", "content": response},
+        ))
+    messages.append({"role": "user", "content": final_turn})
     if tokenizer.chat_template:
         prompt = tokenizer.apply_chat_template(messages, tokenize=False, add_generation_prompt=True)
     else:
@@ -255,7 +311,8 @@ def run(args):
             raise RuntimeError(f"Non-finite model logits for {args.model} with {args.dtype}")
         return logits
 
-    observed = {}
+    observed = []
+    observed_outcomes = set()
     trials = []
     for index, (old, new, distractor, variant) in enumerate(
         update_candidates(args.seed, args.candidates, args.suite)
@@ -275,19 +332,21 @@ def run(args):
         correct = predicted == new_fact.answer_token_id
         outcome = ("correct" if correct else "stale") if matched else "other"
         trials.append({"candidate": index, "variant": variant, "outcome": outcome,
+                       "prompt_tokens": len(tokens),
                        "old": old, "new": new, "predicted_id": predicted,
                        "decoded": tokenizer.decode([predicted]), "logit_old": logits[old_fact.answer_token_id].item(),
                        "logit_new": logits[new_fact.answer_token_id].item()})
         if matched is None:
             continue
-        if correct in observed:
+        if correct in observed_outcomes and args.max_graphs <= 2:
             continue
         case_id = f"update-{index}"
-        observed[correct] = dict(case_id=case_id, title=f"Favorite color update {index}",
+        observed.append(dict(case_id=case_id, title=f"Favorite color update {index}",
                                  actual_answer=tokenizer.decode([predicted]).strip(), expected_answer=new,
                                  correct=correct, input_token_ids=tokens, turns=turns,
-                                 old_fact=old_fact, new_fact=new_fact)
-        if len(observed) == 2:
+                                 old_fact=old_fact, new_fact=new_fact))
+        observed_outcomes.add(correct)
+        if args.max_graphs <= 2 and len(observed_outcomes) == 2:
             break
 
     def write_measurements(evidence):
@@ -297,9 +356,9 @@ def run(args):
         }, indent=2, allow_nan=False) + "\n")
 
     write_measurements([])
-    if args.require_pair and len(observed) != 2:
+    if args.require_pair and len(observed_outcomes) != 2:
         raise RuntimeError("Required one observed stale answer and one correct answer; see measurements.json")
-    prepared = [observed[result] for result in (False, True) if result in observed][:args.max_graphs]
+    prepared = select_graph_cases(observed, args.max_graphs)
     for case in prepared:
         evidence = []
         if not case["correct"]:
@@ -384,8 +443,8 @@ def main():
     parser.add_argument("--dtype", choices=("float16", "bfloat16", "float32"), default="float32")
     parser.add_argument("--seed", type=int, default=41)
     parser.add_argument("--candidates", type=int, default=12)
-    parser.add_argument("--suite", choices=("baseline", "update"), default="baseline")
-    parser.add_argument("--max-graphs", type=int, choices=(1, 2), default=1)
+    parser.add_argument("--suite", choices=("baseline", "update", "challenge", "delay"), default="baseline")
+    parser.add_argument("--max-graphs", type=int, choices=range(1, 9), default=1)
     parser.add_argument("--require-pair", action="store_true", help="Fail unless both answer outcomes are observed")
     parser.add_argument("--batch-size", type=int, default=8)
     parser.add_argument("--max-features", type=int, default=256)
@@ -395,8 +454,8 @@ def main():
     args = parser.parse_args()
     if args.candidates < 1:
         parser.error("--candidates must be positive")
-    if args.require_pair and args.max_graphs != 2:
-        parser.error("--require-pair requires --max-graphs 2")
+    if args.require_pair and args.max_graphs < 2:
+        parser.error("--require-pair requires --max-graphs of at least 2")
     run(args)
 
 

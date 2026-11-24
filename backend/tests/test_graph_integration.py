@@ -1,0 +1,98 @@
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+
+import pytest
+from fastapi.testclient import TestClient
+
+from graph.audit import shared_features
+from graph.ingest import ingest
+from graph.relate import query
+from synapse_backend.api import create_app
+
+BACKEND = Path(__file__).resolve().parents[1]
+pytestmark = pytest.mark.skipif(
+    not shutil.which(os.environ.get("RELATE", "relate")), reason="Relate CLI is not installed"
+)
+
+
+def test_measured_pilot_serves_timeline_and_path(tmp_path, monkeypatch):
+    store = tmp_path / "atlas.rl"
+    artifact = BACKEND / "artifacts" / "pilot"
+    assert ingest(artifact, store) == "synapse-update-pilot"
+    assert ingest(artifact, store) == "synapse-update-pilot"
+    assert query(store, "MATCH ()-[r:ATTR]->() RETURN count(r)") == [[24304]]
+    monkeypatch.setenv("SYNAPSE_STORE_PATH", str(store))
+    monkeypatch.setenv("SYNAPSE_DATASET_ID", "synapse-update-pilot")
+
+    with TestClient(create_app()) as api:
+        assert "Update Timeline" in api.get("/").text
+        assert api.get("/app.js").status_code == 200
+        assert api.get("/healthz").json()["dataset_id"] == "synapse-update-pilot"
+        assert api.get("/api/v1/cases").json()[0]["case_id"] == "update-0"
+        detail = api.get("/api/v1/cases/update-0").json()
+        revised = next(path for path in detail["paths"] if path["fact"] == "new")
+        assert revised["nodes"][0]["kind"] == "embedding"
+        assert revised["nodes"][-1]["kind"] == "logit"
+        assert query(store, """
+            MATCH (p:TracePath {fact: 'new'})-[i:PATH_STEP]->(s)-[r:ATTR]->(t)<-[j:PATH_STEP]-(p)
+            WHERE j.position = i.position + 1 AND r.weight = j.incoming_weight
+            RETURN count(r)
+        """) == [[len(revised["edges"])]]
+        feature = next(node["feature_id"] for node in revised["nodes"] if node["feature_id"])
+        assert api.get(f"/api/v1/cases/update-0/features/{feature}/related").json() == []
+        assert detail["evidence"] == []
+
+
+def test_related_feature_matches_both_fixture_paths(tmp_path, monkeypatch):
+    artifact = tmp_path / "artifact"
+    artifact.mkdir()
+    dataset = (BACKEND / "contracts" / "dataset-v1.example.json").read_bytes()
+    fixture = json.loads(dataset)
+    evidence = [item for case in fixture["cases"] for item in case["evidence"]]
+    measurements = json.dumps({
+        "seed": fixture["seed"], "model_revision": fixture["model"]["revision"], "knockouts": evidence,
+    }).encode()
+    files = {"dataset-v1.json": dataset, "measurements.json": measurements}
+    for name, data in files.items():
+        (artifact / name).write_bytes(data)
+    (artifact / "SHA256SUMS").write_text("".join(
+        f"{hashlib.sha256(data).hexdigest()}  {name}\n" for name, data in files.items()
+    ))
+    store = tmp_path / "fixture.rl"
+    assert ingest(artifact, store) == fixture["dataset_id"]
+    assert shared_features(store) == [["update-0", "update-1", "feature-fixture-1-0"]]
+    monkeypatch.setenv("SYNAPSE_STORE_PATH", str(store))
+    monkeypatch.setenv("SYNAPSE_DATASET_ID", fixture["dataset_id"])
+
+    with TestClient(create_app()) as api:
+        response = api.get("/api/v1/cases/update-0/features/feature-fixture-1-0/related")
+        assert response.status_code == 200
+        assert [case["case_id"] for case in response.json()] == ["update-1"]
+        assert api.get("/api/v1/cases/update-0").json()["evidence"][0]["delta"] == 2
+
+
+def test_bad_checksum_creates_no_store(tmp_path):
+    artifact = tmp_path / "invalid"
+    shutil.copytree(BACKEND / "artifacts" / "pilot", artifact)
+    (artifact / "measurements.json").write_text("{}")
+    store = tmp_path / "invalid.rl"
+    with pytest.raises(ValueError, match="Checksum mismatch"):
+        ingest(artifact, store)
+    assert not store.exists()
+
+
+def test_measured_delay_pair_serves_knockout_without_invented_cross_case_match(tmp_path, monkeypatch):
+    store = tmp_path / "delay.rl"
+    assert ingest(BACKEND / "artifacts" / "delay", store) == "synapse-update-delay-v1"
+    monkeypatch.setenv("SYNAPSE_STORE_PATH", str(store))
+    monkeypatch.setenv("SYNAPSE_DATASET_ID", "synapse-update-delay-v1")
+    with TestClient(create_app()) as api:
+        stale = api.get("/api/v1/cases/update-16").json()
+        correct = api.get("/api/v1/cases/update-20").json()
+        assert stale["actual_answer"] == "Purple" and stale["expected_answer"] == "blue"
+        assert stale["evidence"][0]["delta"] == pytest.approx(2.2542572021484375)
+        assert correct["correct"] and correct["evidence"] == []
+    assert shared_features(store) == []

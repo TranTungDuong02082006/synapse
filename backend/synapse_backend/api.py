@@ -9,6 +9,7 @@ from typing import Protocol
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
 
 from .contracts import CaseDetail, CaseSummary, Health
 
@@ -100,4 +101,7 @@ def create_app(
             raise ApiError(404, "case_or_feature_not_found", "The case or feature does not exist.")
         return result
 
+    web = Path(__file__).resolve().parents[2] / "web"
+    if web.is_dir():
+        app.mount("/", StaticFiles(directory=web, html=True), name="timeline")
     return app

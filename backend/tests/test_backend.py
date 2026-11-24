@@ -10,7 +10,10 @@ from pydantic import ValidationError
 
 from synapse_backend.api import create_app
 from synapse_backend.contracts import Dataset
-from synapse_backend.pilot import render_case, resolve_model_checkpoint, update_candidates
+from synapse_backend.pilot import (
+    CHALLENGE_VARIANTS, DELAY_VARIANTS, render_case, resolve_model_checkpoint,
+    select_graph_cases, update_candidates,
+)
 from synapse_backend.verify_artifact import verify_artifact
 
 CONTRACTS = Path(__file__).resolve().parents[1] / "contracts"
@@ -113,7 +116,8 @@ def test_mounted_checkpoint_uses_explicit_provenance(tmp_path):
         resolve_model_checkpoint("google/gemma-3-4b-it", source, tmp_path / "missing")
 
 
-def test_render_case_resolves_spans_when_chat_template_strips_content():
+@pytest.mark.parametrize("variant", ("baseline", *CHALLENGE_VARIANTS, *DELAY_VARIANTS))
+def test_render_case_resolves_spans_when_chat_template_strips_content(variant):
     class TrimmingTokenizer:
         chat_template = True
 
@@ -134,9 +138,10 @@ def test_render_case_resolves_spans_when_chat_template_strips_content():
             return self(prompt).input_ids
 
     tokenizer = TrimmingTokenizer()
-    _tokens, turns, old, new, answer_pairs = render_case(tokenizer, "red", "blue", "")
-    assert turns[-1].text.startswith("What is my current favorite color?")
+    _tokens, turns, old, new, answer_pairs = render_case(tokenizer, "red", "blue", "", variant)
+    assert "What is my current favorite color?" in turns[-1].text
     assert old.turn_id == turns[0].turn_id and new.turn_id == turns[2].turn_id
+    assert len(turns) == 5 + 2 * DELAY_VARIANTS.get(variant, 0)
     assert old.answer_token_id != new.answer_token_id
     assert (tokenizer.vocab["red"], tokenizer.vocab["blue"]) in answer_pairs
     assert (tokenizer.vocab["Red"], tokenizer.vocab["Blue"]) in answer_pairs
@@ -148,6 +153,12 @@ def test_expanded_update_candidates_are_bounded_seeded_and_distinct():
     assert cohort[:8] == list(update_candidates(41, 8, "update"))
     assert all(old != new for old, new, _, _ in cohort)
     assert list(update_candidates(41, 12, "baseline"))[0] == ("yellow", "green", "", "baseline")
+    challenge = list(update_candidates(41, 80, "challenge"))
+    assert len(challenge) == len(set(challenge)) == 80
+    assert {variant for _, _, _, variant in challenge} == set(CHALLENGE_VARIANTS)
+    delay = list(update_candidates(41, 80, "delay"))
+    assert len(delay) == len(set(delay)) == 80
+    assert {variant for _, _, _, variant in delay} == set(DELAY_VARIANTS)
 
 
 def test_measured_pilot_artifact_verifies():
@@ -156,3 +167,15 @@ def test_measured_pilot_artifact_verifies():
     assert [(case.case_id, case.correct, len(case.evidence)) for case in data.cases] == [
         ("update-0", True, 0)
     ]
+
+
+def test_graph_selection_preserves_pair_and_prioritizes_shared_answer_token():
+    cases = [
+        {"case_id": "correct-first", "correct": True, "actual_answer": "Blue"},
+        {"case_id": "stale-first", "correct": False, "actual_answer": "Purple"},
+        {"case_id": "other-correct", "correct": True, "actual_answer": "Green"},
+        {"case_id": "same-answer-correct", "correct": True, "actual_answer": "PURPLE"},
+    ]
+    assert select_graph_cases(cases, 1) == [cases[1]]
+    assert select_graph_cases(cases, 2) == [cases[1], cases[0]]
+    assert select_graph_cases(cases, 3) == [cases[1], cases[0], cases[3]]
