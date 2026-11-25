@@ -1,0 +1,245 @@
+{
+  "schema_version": 1,
+  "dataset_id": "test-fixture",
+  "source": "synthetic_fixture",
+  "seed": 0,
+  "model": {
+    "name": "fixture",
+    "revision": "fixture"
+  },
+  "tokenizer": {
+    "name": "fixture",
+    "revision": "fixture"
+  },
+  "transcoder": {
+    "name": "fixture",
+    "revision": "fixture"
+  },
+  "tracing": {},
+  "cases": [
+    {
+      "case_id": "update-0",
+      "title": "Update fixture 0",
+      "actual_answer": "red",
+      "expected_answer": "blue",
+      "correct": false,
+      "input_token_ids": [
+        11,
+        12,
+        13
+      ],
+      "turns": [
+        {
+          "turn_id": "t0",
+          "role": "user",
+          "text": "red",
+          "span": {
+            "start": 0,
+            "end": 1
+          }
+        },
+        {
+          "turn_id": "t1",
+          "role": "user",
+          "text": "blue",
+          "span": {
+            "start": 1,
+            "end": 2
+          }
+        },
+        {
+          "turn_id": "t2",
+          "role": "user",
+          "text": "Which color?",
+          "span": {
+            "start": 2,
+            "end": 3
+          }
+        }
+      ],
+      "old_fact": {
+        "turn_id": "t0",
+        "text": "red",
+        "span": {
+          "start": 0,
+          "end": 1
+        },
+        "answer_token_id": 11
+      },
+      "new_fact": {
+        "turn_id": "t1",
+        "text": "blue",
+        "span": {
+          "start": 1,
+          "end": 2
+        },
+        "answer_token_id": 12
+      },
+      "logit_node_id": "logit",
+      "eta": 0.0,
+      "nodes": [
+        {
+          "node_id": "embedding",
+          "kind": "embedding",
+          "position": 0,
+          "feature_id": null,
+          "layer": null,
+          "feature_index": null,
+          "token_id": 11
+        },
+        {
+          "node_id": "feature",
+          "kind": "feature",
+          "position": 0,
+          "feature_id": "feature-fixture-1-0",
+          "layer": 1,
+          "feature_index": 0,
+          "token_id": null
+        },
+        {
+          "node_id": "logit",
+          "kind": "logit",
+          "position": 2,
+          "feature_id": null,
+          "layer": null,
+          "feature_index": null,
+          "token_id": 11
+        }
+      ],
+      "edges": [
+        {
+          "source_id": "embedding",
+          "target_id": "feature",
+          "weight": 1.0
+        },
+        {
+          "source_id": "feature",
+          "target_id": "logit",
+          "weight": 0.8
+        }
+      ],
+      "evidence": [
+        {
+          "evidence_id": "fixture-knockout",
+          "case_id": "update-0",
+          "turn_id": "t0",
+          "method": "turn_attention_knockout",
+          "before": {
+            "old": 3.0,
+            "new": 2.0
+          },
+          "after": {
+            "old": 1.0,
+            "new": 2.0
+          },
+          "delta": 2.0,
+          "log_ref": "fixture-only",
+          "conclusion": "inconclusive"
+        }
+      ]
+    },
+    {
+      "case_id": "update-1",
+      "title": "Update fixture 1",
+      "actual_answer": "blue",
+      "expected_answer": "blue",
+      "correct": true,
+      "input_token_ids": [
+        11,
+        12,
+        13
+      ],
+      "turns": [
+        {
+          "turn_id": "t0",
+          "role": "user",
+          "text": "red",
+          "span": {
+            "start": 0,
+            "end": 1
+          }
+        },
+        {
+          "turn_id": "t1",
+          "role": "user",
+          "text": "blue",
+          "span": {
+            "start": 1,
+            "end": 2
+          }
+        },
+        {
+          "turn_id": "t2",
+          "role": "user",
+          "text": "Which color?",
+          "span": {
+            "start": 2,
+            "end": 3
+          }
+        }
+      ],
+      "old_fact": {
+        "turn_id": "t0",
+        "text": "red",
+        "span": {
+          "start": 0,
+          "end": 1
+        },
+        "answer_token_id": 11
+      },
+      "new_fact": {
+        "turn_id": "t1",
+        "text": "blue",
+        "span": {
+          "start": 1,
+          "end": 2
+        },
+        "answer_token_id": 12
+      },
+      "logit_node_id": "logit",
+      "eta": 0.0,
+      "nodes": [
+        {
+          "node_id": "embedding",
+          "kind": "embedding",
+          "position": 1,
+          "feature_id": null,
+          "layer": null,
+          "feature_index": null,
+          "token_id": 12
+        },
+        {
+          "node_id": "feature",
+          "kind": "feature",
+          "position": 1,
+          "feature_id": "feature-fixture-1-0",
+          "layer": 1,
+          "feature_index": 0,
+          "token_id": null
+        },
+        {
+          "node_id": "logit",
+          "kind": "logit",
+          "position": 2,
+          "feature_id": null,
+          "layer": null,
+          "feature_index": null,
+          "token_id": 12
+        }
+      ],
+      "edges": [
+        {
+          "source_id": "embedding",
+          "target_id": "feature",
+          "weight": 1.0
+        },
+        {
+          "source_id": "feature",
+          "target_id": "logit",
+          "weight": 0.8
+        }
+      ],
+      "evidence": []
+    }
+  ]
+}

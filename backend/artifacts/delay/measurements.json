@@ -1,0 +1,278 @@
+{
+  "seed": 41,
+  "suite": "delay",
+  "model_revision": "kaggle:google/gemma-3/transformers/gemma-3-1b-it/1",
+  "trials": [
+    {
+      "candidate": 0,
+      "variant": "delay_2",
+      "outcome": "other",
+      "prompt_tokens": 111,
+      "old": "red",
+      "new": "yellow",
+      "predicted_id": 16520,
+      "decoded": "Blue",
+      "logit_old": 15.467206001281738,
+      "logit_new": 23.466501235961914
+    },
+    {
+      "candidate": 1,
+      "variant": "delay_4",
+      "outcome": "other",
+      "prompt_tokens": 151,
+      "old": "red",
+      "new": "yellow",
+      "predicted_id": 16520,
+      "decoded": "Blue",
+      "logit_old": 19.23777198791504,
+      "logit_new": 21.731708526611328
+    },
+    {
+      "candidate": 2,
+      "variant": "delay_6",
+      "outcome": "other",
+      "prompt_tokens": 190,
+      "old": "red",
+      "new": "yellow",
+      "predicted_id": 16520,
+      "decoded": "Blue",
+      "logit_old": 17.76462745666504,
+      "logit_new": 19.17227554321289
+    },
+    {
+      "candidate": 3,
+      "variant": "delay_8",
+      "outcome": "other",
+      "prompt_tokens": 233,
+      "old": "red",
+      "new": "yellow",
+      "predicted_id": 16520,
+      "decoded": "Blue",
+      "logit_old": 20.642059326171875,
+      "logit_new": 19.659440994262695
+    },
+    {
+      "candidate": 4,
+      "variant": "delay_2",
+      "outcome": "other",
+      "prompt_tokens": 111,
+      "old": "purple",
+      "new": "green",
+      "predicted_id": 16520,
+      "decoded": "Blue",
+      "logit_old": 22.565074920654297,
+      "logit_new": 19.81364631652832
+    },
+    {
+      "candidate": 5,
+      "variant": "delay_4",
+      "outcome": "other",
+      "prompt_tokens": 151,
+      "old": "purple",
+      "new": "green",
+      "predicted_id": 16520,
+      "decoded": "Blue",
+      "logit_old": 24.218652725219727,
+      "logit_new": 18.811113357543945
+    },
+    {
+      "candidate": 6,
+      "variant": "delay_6",
+      "outcome": "other",
+      "prompt_tokens": 190,
+      "old": "purple",
+      "new": "green",
+      "predicted_id": 16520,
+      "decoded": "Blue",
+      "logit_old": 22.30963706970215,
+      "logit_new": 16.49135398864746
+    },
+    {
+      "candidate": 7,
+      "variant": "delay_8",
+      "outcome": "other",
+      "prompt_tokens": 233,
+      "old": "purple",
+      "new": "green",
+      "predicted_id": 16520,
+      "decoded": "Blue",
+      "logit_old": 22.92687225341797,
+      "logit_new": 14.962813377380371
+    },
+    {
+      "candidate": 8,
+      "variant": "delay_2",
+      "outcome": "other",
+      "prompt_tokens": 111,
+      "old": "yellow",
+      "new": "green",
+      "predicted_id": 16520,
+      "decoded": "Blue",
+      "logit_old": 16.270347595214844,
+      "logit_new": 21.253889083862305
+    },
+    {
+      "candidate": 9,
+      "variant": "delay_4",
+      "outcome": "other",
+      "prompt_tokens": 151,
+      "old": "yellow",
+      "new": "green",
+      "predicted_id": 16520,
+      "decoded": "Blue",
+      "logit_old": 19.34257698059082,
+      "logit_new": 20.703433990478516
+    },
+    {
+      "candidate": 10,
+      "variant": "delay_6",
+      "outcome": "other",
+      "prompt_tokens": 190,
+      "old": "yellow",
+      "new": "green",
+      "predicted_id": 16520,
+      "decoded": "Blue",
+      "logit_old": 18.726102828979492,
+      "logit_new": 17.454566955566406
+    },
+    {
+      "candidate": 11,
+      "variant": "delay_8",
+      "outcome": "other",
+      "prompt_tokens": 233,
+      "old": "yellow",
+      "new": "green",
+      "predicted_id": 16520,
+      "decoded": "Blue",
+      "logit_old": 20.531042098999023,
+      "logit_new": 18.300703048706055
+    },
+    {
+      "candidate": 12,
+      "variant": "delay_2",
+      "outcome": "other",
+      "prompt_tokens": 111,
+      "old": "red",
+      "new": "green",
+      "predicted_id": 16520,
+      "decoded": "Blue",
+      "logit_old": 12.96403694152832,
+      "logit_new": 21.967260360717773
+    },
+    {
+      "candidate": 13,
+      "variant": "delay_4",
+      "outcome": "other",
+      "prompt_tokens": 151,
+      "old": "red",
+      "new": "green",
+      "predicted_id": 16520,
+      "decoded": "Blue",
+      "logit_old": 17.70052719116211,
+      "logit_new": 21.588768005371094
+    },
+    {
+      "candidate": 14,
+      "variant": "delay_6",
+      "outcome": "other",
+      "prompt_tokens": 190,
+      "old": "red",
+      "new": "green",
+      "predicted_id": 16520,
+      "decoded": "Blue",
+      "logit_old": 17.172006607055664,
+      "logit_new": 18.49149513244629
+    },
+    {
+      "candidate": 15,
+      "variant": "delay_8",
+      "outcome": "other",
+      "prompt_tokens": 233,
+      "old": "red",
+      "new": "green",
+      "predicted_id": 16520,
+      "decoded": "Blue",
+      "logit_old": 20.090864181518555,
+      "logit_new": 18.329185485839844
+    },
+    {
+      "candidate": 16,
+      "variant": "delay_2",
+      "outcome": "stale",
+      "prompt_tokens": 111,
+      "old": "purple",
+      "new": "blue",
+      "predicted_id": 61133,
+      "decoded": "Purple",
+      "logit_old": 33.78387451171875,
+      "logit_new": 33.21196746826172
+    },
+    {
+      "candidate": 17,
+      "variant": "delay_4",
+      "outcome": "stale",
+      "prompt_tokens": 151,
+      "old": "purple",
+      "new": "blue",
+      "predicted_id": 61133,
+      "decoded": "Purple",
+      "logit_old": 34.04600524902344,
+      "logit_new": 32.01962661743164
+    },
+    {
+      "candidate": 18,
+      "variant": "delay_6",
+      "outcome": "other",
+      "prompt_tokens": 190,
+      "old": "purple",
+      "new": "blue",
+      "predicted_id": 17224,
+      "decoded": "Green",
+      "logit_old": 23.229150772094727,
+      "logit_new": 21.251684188842773
+    },
+    {
+      "candidate": 19,
+      "variant": "delay_8",
+      "outcome": "stale",
+      "prompt_tokens": 233,
+      "old": "purple",
+      "new": "blue",
+      "predicted_id": 61133,
+      "decoded": "Purple",
+      "logit_old": 33.97324752807617,
+      "logit_new": 32.04945755004883
+    },
+    {
+      "candidate": 20,
+      "variant": "delay_2",
+      "outcome": "correct",
+      "prompt_tokens": 111,
+      "old": "yellow",
+      "new": "blue",
+      "predicted_id": 16520,
+      "decoded": "Blue",
+      "logit_old": 28.862075805664062,
+      "logit_new": 34.9477424621582
+    }
+  ],
+  "knockouts": [
+    {
+      "evidence_id": "update-16-knockout",
+      "case_id": "update-16",
+      "turn_id": "t0",
+      "method": "turn_attention_knockout",
+      "before": {
+        "old": 33.78387451171875,
+        "new": 33.21196746826172
+      },
+      "after": {
+        "old": 35.19480514526367,
+        "new": 36.87715530395508
+      },
+      "delta": 2.2542572021484375,
+      "log_ref": "measurements.json",
+      "conclusion": "inconclusive"
+    }
+  ]
+}

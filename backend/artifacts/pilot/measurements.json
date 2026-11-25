@@ -1,0 +1,115 @@
+{
+  "seed": 41,
+  "model_revision": "kaggle:google/gemma-3/transformers/gemma-3-1b-it/1",
+  "trials": [
+    {
+      "candidate": 0,
+      "old": "yellow",
+      "new": "green",
+      "predicted_id": 17224,
+      "decoded": "Green",
+      "logit_old": 28.2029972076416,
+      "logit_new": 42.74319076538086
+    },
+    {
+      "candidate": 1,
+      "old": "blue",
+      "new": "purple",
+      "predicted_id": 61133,
+      "decoded": "Purple",
+      "logit_old": 38.45705032348633,
+      "logit_new": 61.307708740234375
+    },
+    {
+      "candidate": 2,
+      "old": "yellow",
+      "new": "green",
+      "predicted_id": 16520,
+      "decoded": "Blue",
+      "logit_old": 16.843873977661133,
+      "logit_new": 21.670827865600586
+    },
+    {
+      "candidate": 3,
+      "old": "purple",
+      "new": "green",
+      "predicted_id": 17224,
+      "decoded": "Green",
+      "logit_old": 27.379030227661133,
+      "logit_new": 42.377769470214844
+    },
+    {
+      "candidate": 4,
+      "old": "yellow",
+      "new": "red",
+      "predicted_id": 9264,
+      "decoded": "Red",
+      "logit_old": 36.09205627441406,
+      "logit_new": 60.10300064086914
+    },
+    {
+      "candidate": 5,
+      "old": "blue",
+      "new": "red",
+      "predicted_id": 9264,
+      "decoded": "Red",
+      "logit_old": 35.133697509765625,
+      "logit_new": 39.23963928222656
+    },
+    {
+      "candidate": 6,
+      "old": "yellow",
+      "new": "blue",
+      "predicted_id": 16520,
+      "decoded": "Blue",
+      "logit_old": 25.84153938293457,
+      "logit_new": 42.47173309326172
+    },
+    {
+      "candidate": 7,
+      "old": "blue",
+      "new": "green",
+      "predicted_id": 17224,
+      "decoded": "Green",
+      "logit_old": 37.69561767578125,
+      "logit_new": 55.788665771484375
+    },
+    {
+      "candidate": 8,
+      "old": "blue",
+      "new": "green",
+      "predicted_id": 17224,
+      "decoded": "Green",
+      "logit_old": 36.42342758178711,
+      "logit_new": 36.647003173828125
+    },
+    {
+      "candidate": 9,
+      "old": "purple",
+      "new": "red",
+      "predicted_id": 9264,
+      "decoded": "Red",
+      "logit_old": 33.07840347290039,
+      "logit_new": 48.319740295410156
+    },
+    {
+      "candidate": 10,
+      "old": "red",
+      "new": "purple",
+      "predicted_id": 61133,
+      "decoded": "Purple",
+      "logit_old": 35.35472869873047,
+      "logit_new": 60.58332443237305
+    },
+    {
+      "candidate": 11,
+      "old": "yellow",
+      "new": "green",
+      "predicted_id": 16520,
+      "decoded": "Blue",
+      "logit_old": 16.843873977661133,
+      "logit_new": 21.670827865600586
+    }
+  ],
+  "knockouts": []
+}

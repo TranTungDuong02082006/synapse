@@ -1,3 +1,17 @@
+# --- Real backend demo (backend/ + graph/ + Relate store) ---
+UV ?= uv
+STORE ?= data/graphs/demo/delay-v1.rl
+ARTIFACT ?= backend/artifacts/delay
+HOST ?= 127.0.0.1
+PORT ?= 8000
+DATASET_ID ?= synapse-update-delay-v1
+
+.PHONY: demo demo-store demo-stub
+demo-store: ## Ingest ARTIFACT into the Relate store at STORE
+	RELATE="$(or $(RELATE),relate)" PYTHONPATH=.:backend $(UV) run --locked --project backend python -m graph.ingest "$(ARTIFACT)" "$(STORE)"
+
+demo: demo-store ## Run the real backend demo on http://$(HOST):$(PORT) (default 8000)
+	RELATE="$(or $(RELATE),relate)" SYNAPSE_STORE_PATH="$(STORE)" SYNAPSE_DATASET_ID="$(DATASET_ID)" PYTHONPATH=.:backend $(UV) run --locked --project backend python -m uvicorn synapse_backend.api:create_app --factory --host "$(HOST)" --port "$(PORT)"
 # Synapse — build, run and smoke-test targets. Owner: deploy-server branch.
 #
 # Current stage: the stub API and the placeholder page from ops/ stand in for the real
@@ -6,7 +20,6 @@
 
 SHELL       := /bin/bash
 PYTHON      ?= python3
-PORT        ?= 8080
 CHECK_PORT  ?= 18080
 MISSING_PORT ?= 18081
 
@@ -25,7 +38,7 @@ REQUIRE_RELATE ?= 0
 export RELATE
 
 .DEFAULT_GOAL := help
-.PHONY: help check-env build-info demo smoke smoke-missing-data check clean
+.PHONY: help check-env build-info smoke smoke-missing-data check clean
 
 help: ## List targets
 	@grep -E '^[a-zA-Z_-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-20s %s\n", $$1, $$2}'
@@ -53,7 +66,7 @@ check-env: ## Check required tools and the pinned Relate version
 build-info: ## Write ops/build/build-info.json (git SHA, Relate version, dataset ID)
 	@bash ops/scripts/build-info.sh $(FIXTURE) $(BUILD_INFO)
 
-demo: check-env build-info ## Run the demo on http://127.0.0.1:8080 (override with PORT=...)
+demo-stub: check-env build-info ## Run the stub API demo on http://127.0.0.1:$(PORT) (override with PORT=...)
 	@echo "Open http://127.0.0.1:$(PORT)"
 	@$(PYTHON) ops/stub-api/server.py --port $(PORT) $(SERVER_ARGS)
 

@@ -1,0 +1,107 @@
+import logging
+import os
+import re
+from collections.abc import Callable
+from contextlib import AbstractContextManager
+from importlib import import_module
+from pathlib import Path
+from typing import Protocol
+
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
+
+from .contracts import CaseDetail, CaseSummary, Health
+
+LOGGER = logging.getLogger(__name__)
+ID_PATTERN = re.compile(r"[A-Za-z0-9_-]{1,128}")
+
+
+class ReadStore(Protocol):
+    def dataset_id(self) -> str: ...
+    def list_cases(self) -> list[dict]: ...
+    def get_case(self, case_id: str) -> dict | None: ...
+    def related_cases(self, case_id: str, feature_id: str) -> list[dict] | None: ...
+
+
+OpenStore = Callable[[], AbstractContextManager[ReadStore]]
+
+
+class ApiError(Exception):
+    def __init__(self, status: int, code: str, message: str):
+        super().__init__(message)
+        self.status = status
+        self.code = code
+        self.message = message
+
+
+def open_relate_store() -> AbstractContextManager[ReadStore]:
+    path = os.environ.get("SYNAPSE_STORE_PATH")
+    if not path:
+        raise RuntimeError("SYNAPSE_STORE_PATH is missing")
+    open_store = getattr(import_module("graph"), "open_read_store", None)
+    if open_store is None:
+        raise RuntimeError("The graph adapter is missing")
+    return open_store(Path(path))
+
+
+def validate_id(value: str) -> None:
+    if not ID_PATTERN.fullmatch(value):
+        raise ApiError(400, "invalid_id", "The supplied ID is invalid.")
+
+
+def create_app(
+    open_store: OpenStore = open_relate_store, expected_dataset_id: str | None = None
+) -> FastAPI:
+    app = FastAPI(title="Synapse API", version="1")
+
+    @app.exception_handler(ApiError)
+    async def handle_error(_request: Request, error: ApiError):
+        return JSONResponse(
+            {"code": error.code, "message": error.message}, status_code=error.status
+        )
+
+    def query(operation):
+        # Open and close in the same worker thread as the query.
+        try:
+            expected = expected_dataset_id or os.environ.get("SYNAPSE_DATASET_ID")
+            if not expected:
+                raise RuntimeError("SYNAPSE_DATASET_ID is missing")
+            with open_store() as store:
+                actual = store.dataset_id()
+                if actual != expected:
+                    raise RuntimeError("Store dataset does not match the release")
+                return operation(store, actual)
+        except (OSError, ImportError, RuntimeError):
+            LOGGER.warning("Synapse store unavailable", exc_info=True)
+            raise ApiError(503, "store_unavailable", "The dataset is not ready.") from None
+
+    @app.get("/healthz", response_model=Health)
+    def health():
+        return query(lambda _store, dataset_id: {"status": "ready", "dataset_id": dataset_id})
+
+    @app.get("/api/v1/cases", response_model=list[CaseSummary])
+    def cases():
+        return query(lambda store, _dataset_id: store.list_cases())
+
+    @app.get("/api/v1/cases/{case_id}", response_model=CaseDetail)
+    def case(case_id: str):
+        validate_id(case_id)
+        result = query(lambda store, _dataset_id: store.get_case(case_id))
+        if result is None:
+            raise ApiError(404, "case_not_found", "The case does not exist.")
+        return result
+
+    @app.get("/api/v1/cases/{case_id}/features/{feature_id}/related", response_model=list[CaseSummary])
+    def related(case_id: str, feature_id: str):
+        validate_id(case_id)
+        validate_id(feature_id)
+        result = query(lambda store, _dataset_id: store.related_cases(case_id, feature_id))
+        if result is None:
+            raise ApiError(404, "case_or_feature_not_found", "The case or feature does not exist.")
+        return result
+
+    web = Path(__file__).resolve().parents[2] / "web"
+    if web.is_dir():
+        app.mount("/", StaticFiles(directory=web, html=True), name="timeline")
+    return app
