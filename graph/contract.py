@@ -3,15 +3,64 @@
 import hashlib
 import json
 import re
+import sys
 from collections import Counter, deque
 from dataclasses import dataclass
 from math import isclose, isfinite
 from pathlib import Path
-from types import MappingProxyType
+from types import CodeType, FunctionType, MappingProxyType
 from typing import Literal, Mapping
 
 from pydantic import ValidationError
+PRODUCER_PRELOADED = 'synapse_backend.contracts' in sys.modules
+from synapse_backend import contracts as producer_contracts
 from synapse_backend.contracts import Case, Dataset, Knockout
+
+LOADED_SOURCE_SHA256 = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
+PRODUCER_SOURCE_FILE = Path(producer_contracts.__file__)
+REVIEWED_PRODUCER_SHA256 = "4fe0e68678f459b9201890cf832891b705e074e67c0ad4e4f079312a7d00f186"
+REVIEWED_DATASET_SCHEMA_SHA256 = "25c23e0c20cc0ec716a381e8a5ed310a98087966617815c2ce546302f851c1aa"
+
+
+def _verify_preloaded_producer(source: bytes, digest: str) -> None:
+    """Attest already-imported v1 models without executing another producer module."""
+    error = "unverified preloaded producer contracts.py, start a fresh graph.importer CLI process"
+    if digest != REVIEWED_PRODUCER_SHA256:
+        raise RuntimeError(error)
+    schema = json.dumps(Dataset.model_json_schema(), sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    if hashlib.sha256(schema.encode()).hexdigest() != REVIEWED_DATASET_SCHEMA_SHA256:
+        raise RuntimeError(error)
+
+    # Pydantic's JSON Schema describes fields. Compare the Python methods (including
+    # validators and the margin property) separately against compiled, unexecuted source.
+    compiled = compile(source, str(PRODUCER_SOURCE_FILE), "exec", dont_inherit=True)
+    for class_code in compiled.co_consts:
+        if not isinstance(class_code, CodeType):
+            continue
+        model = getattr(producer_contracts, class_code.co_name, None)
+        if not isinstance(model, type) or model.model_config != {"extra": "forbid", "strict": True}:
+            raise RuntimeError(error)
+        expected = {method.co_name: method for method in class_code.co_consts
+                    if isinstance(method, CodeType) and not method.co_name.startswith("<")}
+        actual = {}
+        for name, member in vars(model).items():
+            if isinstance(member, (classmethod, staticmethod)):
+                member = member.__func__
+            elif isinstance(member, property):
+                member = member.fget
+            if isinstance(member, FunctionType) and member.__module__ == producer_contracts.__name__:
+                actual[name] = member.__code__
+        if actual != expected:
+            raise RuntimeError(error)
+
+
+PRODUCER_SOURCE_SHA256 = hashlib.sha256(PRODUCER_SOURCE_FILE.read_bytes()).hexdigest()
+
+
+def verify_producer_source(source: bytes) -> None:
+    """Check producer identity before attributing its source in a build recipe."""
+    if PRODUCER_PRELOADED:
+        _verify_preloaded_producer(source, PRODUCER_SOURCE_SHA256)
 
 
 Profile = Literal["measured", "fixture"]
