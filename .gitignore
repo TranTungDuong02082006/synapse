@@ -26,3 +26,7 @@ dist/
 
 # Ops build outputs
 /ops/build/
+
+# Local browser QA
+/.playwright-cli/
+/output/playwright/
