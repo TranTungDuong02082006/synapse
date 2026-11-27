@@ -2,9 +2,7 @@
 
 Owner: Mingpham (`deploy-server`). Tasks OPS-1 and OPS-2 in [the MVP roadmap](../docs/03-mvp-implementation-roadmap.md).
 
-> **Stage: stub.** `make demo` currently serves a placeholder page and a stub API from a synthetic fixture.
-> The real `web/` build, `backend/` API and Relate store replace them at the integration gate.
-> The fixture is dev/test only and must never ship as demo data.
+> **Stage: measured local demo.** `make demo` imports the eight-case release artifact into Relate and serves the real API and Timeline together. `make demo-stub` serves the development fixture.
 
 ## Supported environment
 
@@ -12,7 +10,7 @@ Owner: Mingpham (`deploy-server`). Tasks OPS-1 and OPS-2 in [the MVP roadmap](..
 |---|---|---|
 | OS | macOS arm64 (tested: macOS 15.5) | macOS arm64, Linux x86_64/arm64 — confirm at kickoff |
 | Python | ≥ 3.10, standard library only | ≥ 3.11 with `uv` (backend `pyproject.toml`) |
-| Node | not needed | TBD by `web/` |
+| Node | not needed | not needed to serve the static Timeline |
 | Relate CLI | **v1.2.0** (optional at this stage) | **v1.2.0**, required; recorded in `build-info.json` |
 | GPU / model weights / API key | not needed | not needed |
 
@@ -59,8 +57,8 @@ make check-env
 | `make help` | List targets |
 | `make check-env` | Check git, curl, Python ≥ 3.10, and find Relate (warn if it is missing or not v1.2.0). `REQUIRE_RELATE=1` makes a missing Relate an error; this becomes the default once the real store is wired in |
 | `make build-info` | Write `ops/build/build-info.json` with the Git SHA, a dirty flag, the Relate version and the dataset ID |
-| `make demo` | Serve the web page and the API on one origin at http://127.0.0.1:8080 (`PORT=9000 make demo` to change it) |
-| `make smoke` | Start a server on port 18080 and run the v1 contract smoke test against it |
+| `make demo` | Import the measured dataset and serve the Timeline and API at http://127.0.0.1:8000 (`PORT=9000 make demo` to change it) |
+| `make smoke` | Start the fixture server on port 18080 and run the v1 contract smoke test against it |
 | `make smoke-missing-data` | Start a server with no data on port 18081 and check that `/healthz` and the API return `503` |
 | `make check` | Both smoke tests |
 | `make clean` | Remove `ops/build/` |
@@ -68,7 +66,7 @@ make check-env
 The smoke test also runs against any running server:
 
 ```bash
-python3 ops/smoke/smoke.py --base http://127.0.0.1:8080
+python3 ops/smoke/smoke.py --base http://127.0.0.1:8000 --release
 ```
 
 It discovers case and feature IDs from `/api/v1/cases`, so it works on real data unchanged.
@@ -125,7 +123,7 @@ The backend does not serve the web build, so the release needs a same-origin lay
 |---|---|
 | `/healthz` returns 503, log says `fixture not found` | The data file path is wrong or the dataset was not fetched. Check `FIXTURE=` |
 | `/healthz` returns 503, log says `fixture invalid` | The file is not in the `http-v1.example.json` shape (`dataset_id`, `cases`, `details`) |
-| `Address already in use` | Another process holds the port: `lsof -i :8080`, or run `PORT=9000 make demo` |
+| `Address already in use` | Check the port with `lsof -i :8000`, or run `PORT=9000 make demo` |
 | `relate: command not found` | `~/.local/bin` is not on `PATH` (see Install) |
 | `build-info.json` shows `"git_dirty": true` | Uncommitted changes. Release builds must be built from a clean commit |
 

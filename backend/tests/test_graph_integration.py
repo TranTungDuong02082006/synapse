@@ -96,3 +96,21 @@ def test_measured_delay_pair_serves_knockout_without_invented_cross_case_match(t
         assert stale["evidence"][0]["delta"] == pytest.approx(2.2542572021484375)
         assert correct["correct"] and correct["evidence"] == []
     assert shared_features(store) == []
+
+
+def test_expanded_release_links_stale_case_to_correct_case(tmp_path, monkeypatch):
+    store = tmp_path / "release.rl"
+    dataset_id = ingest(BACKEND / "artifacts" / "delay-expanded", store)
+    assert dataset_id == "synapse-update-delay-expanded-v1"
+    monkeypatch.setenv("SYNAPSE_STORE_PATH", str(store))
+    monkeypatch.setenv("SYNAPSE_DATASET_ID", dataset_id)
+    feature = "f-f8694dec9d749c36-0-4532"
+    assert ["update-16", "update-68", feature] in shared_features(store)
+
+    with TestClient(create_app()) as api:
+        assert len(api.get("/api/v1/cases").json()) == 8
+        stale = api.get("/api/v1/cases/update-16").json()
+        response = api.get(f"/api/v1/cases/update-16/features/{feature}/related")
+        assert response.status_code == 200
+        assert any(case["case_id"] == "update-68" and case["correct"] for case in response.json())
+        assert stale["evidence"][0]["delta"] == pytest.approx(2.2542572021484375)

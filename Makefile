@@ -1,10 +1,10 @@
 # --- Real backend demo (backend/ + graph/ + Relate store) ---
 UV ?= uv
-STORE ?= data/graphs/demo/delay-v1.rl
-ARTIFACT ?= backend/artifacts/delay
+STORE ?= data/graphs/demo/delay-expanded-v1.rl
+ARTIFACT ?= backend/artifacts/delay-expanded
 HOST ?= 127.0.0.1
 PORT ?= 8000
-DATASET_ID ?= synapse-update-delay-v1
+DATASET_ID ?= synapse-update-delay-expanded-v1
 
 .PHONY: demo demo-store demo-stub
 demo-store: ## Ingest ARTIFACT into the Relate store at STORE

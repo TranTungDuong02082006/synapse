@@ -12,7 +12,7 @@ Each item needs evidence: `task · commit/dataset · command and result, or link
 | Field | Value |
 |---|---|
 | Release commit SHA | _TBD_ |
-| Dataset package ID + checksum | _TBD_ |
+| Dataset package ID + checksum | `synapse-update-delay-expanded-v1` · [SHA256SUMS](../backend/artifacts/delay-expanded/SHA256SUMS) |
 | Relate version | v1.2.0 (pinned, see RUNBOOK) |
 | Demo URL | _TBD (hosting not decided)_ |
 | Video URL (≤ 2 min) | _TBD (FE-3, dk0z)_ |

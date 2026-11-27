@@ -8,7 +8,7 @@ Built for the **Relate by Neo4j Hackathon** (Nov 11 – Dec 11, 2026).
 
 ## Status
 
-The local demo runs two verified Update conversations. Core documents:
+The local demo runs eight verified Update conversations. Core documents:
 
 - [Research proposal](docs/01-research-proposal.md) — math core (temporal decomposition of attribution graphs, turn reliance, memory flow, cross-prompt aggregation, evidence protocol), hypotheses, experiments, gate experiments.
 - [Product proposal](docs/02-product-proposal.md) — three pillars (Memory Timeline, Cross-prompt Atlas, Evidence Agent), architecture, Relate schema, MCP tools, UI, plan.
@@ -17,7 +17,13 @@ The local demo runs two verified Update conversations. Core documents:
 
 ## Local demo
 
-From the repository root, run `make demo` with `uv` and Relate CLI v1.2.0 on your PATH, then open `http://127.0.0.1:8000`. It imports the bundled `delay` dataset and serves the Timeline. Open `update-16` to view the measured knockout. The two cases currently have no shared feature on their published attribution paths.
+From the repository root, run `make demo` with `uv` and Relate CLI v1.2.0, then open `http://127.0.0.1:8000`. Set `RELATE=/path/to/relate` if the executable is outside PATH. The demo imports the [measured eight-case dataset](backend/artifacts/delay-expanded/) and serves the Timeline. It requires no GPU, model weights or API key.
+
+1. Open **Favorite color update 16**. The model answers Purple after the user corrects the color to blue.
+2. Click **Feature 4532 · Layer 0** and select **Favorite color update 68** under Related conversations.
+3. Select **Favorite color update 16** again and open its knockout evidence. The measured change in the corrected-minus-original logit margin is **+2.254**. The result is labeled inconclusive because it is a single intervention.
+
+With the demo running, verify the release API with `python3 ops/smoke/smoke.py --base http://127.0.0.1:8000 --release`. [Kaggle source run](https://www.kaggle.com/code/mingphm/synapse-update-delay-expanded)
 
 ## Interface and design system
 
