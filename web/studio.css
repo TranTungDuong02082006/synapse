@@ -147,6 +147,8 @@ textarea { padding: .65rem .75rem; resize: vertical; }
 .studio-actions { display: flex; flex-wrap: wrap; align-items: baseline; gap: .45rem 1.2rem; }
 .studio-actions p { margin: 0; }
 .studio-grid { display: grid; grid-template-columns: minmax(265px, 1fr) minmax(0, 2.15fr); gap: 1px; background: var(--line); border: 1px solid var(--line); }
+.studio-grid[data-wide-graph] { grid-template-columns: minmax(0, 1fr); }
+.studio-grid[data-wide-graph] > .composer { display: none; }
 .composer, .observation { min-width: 0; background: var(--paper); padding: clamp(1rem, 2.3vw, 2rem); }
 .studio h2 { font-size: 1.17rem; font-weight: 650; margin: 0 0 .9rem; }
 .studio h3 { font-size: 1rem; margin: 0; }
@@ -172,17 +174,25 @@ label { font-size: .92rem; }
 .reply-check { border-bottom: 1px solid var(--line); margin-bottom: 1rem; padding-bottom: .65rem; }
 .reply-check p { margin: .6rem 0; }
 .reply-check blockquote { margin: 0 0 .6rem; white-space: pre-wrap; }
+.observation:has(#result:not([hidden])) { display: flex; flex-direction: column; }
+.observation:has(#result:not([hidden])) .reply-check {
+  order: 1;
+  margin: 1rem 0 0;
+  padding-top: 1rem;
+  border-top: 1px solid var(--line);
+  border-bottom: 0;
+}
 .graph-heading { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: .4rem; }
 #target-label { color: var(--accent); font-family: var(--mono); overflow-wrap: anywhere; }
 #graph-empty { min-height: 310px; display: grid; place-items: center; text-align: center; color: var(--muted); background: var(--surface); border: 1px dashed var(--line); padding: 1rem; }
-.graph-view { height: var(--graph-height, 300px); position: relative; overflow: hidden; background: radial-gradient(ellipse at 48% 50%, var(--graph-core), var(--surface) 73%); border: 1px solid var(--line); touch-action: pan-y; }
+.graph-view { height: 300px; position: relative; overflow: hidden; background: radial-gradient(ellipse at 48% 50%, var(--graph-core), var(--surface) 73%); border: 1px solid var(--line); touch-action: pan-y; }
 .graph-view[data-zoomed] { touch-action: none; }
 .graph-view canvas, #vertices { position: absolute; width: 100%; height: 100%; inset: 0; }
 .graph-view.graph-reveal canvas, .graph-view.graph-reveal #vertices {
   animation: trace-reveal .65s both cubic-bezier(.18,.75,.22,1);
 }
 @keyframes trace-reveal { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
-.graph-view .vertex { position: absolute; transform: translate(-50%, -50%) scale(var(--graph-scale, 1)); min-height: 45px; width: 104px; padding: .25rem; color: var(--ink); background: var(--graph-node); font: 12px/1.18 var(--body); overflow-wrap: anywhere; }
+.graph-view .vertex { position: absolute; transform: translate(-50%, -50%) scale(var(--graph-scale, 1)); min-height: 45px; width: min(104px, 22%); padding: .25rem; color: var(--ink); background: var(--graph-node); font: 12px/1.18 var(--body); overflow-wrap: anywhere; }
 .graph-view .vertex[data-dimmed]:not(:hover, :focus-visible) { opacity: .48; }
 .graph-view .vertex[data-kind="logit"] { background: var(--accent); color: var(--accent-ink); }
 .graph-view .vertex[data-kind="logit"]:hover { background: var(--accent-hover); }
@@ -194,6 +204,13 @@ label { font-size: .92rem; }
 .relationships .edge-picks { margin-top: .5rem; }
 .edge-picks button, .turn-picks button, .citations button { font-size: .85rem; }
 .graph-tools { justify-content: flex-end; }
+.graph-toolbar { display: flex; justify-content: space-between; gap: .4rem; flex-wrap: wrap; }
+.graph-toolbar > :last-child { margin-left: auto; }
+.graph-neighborhood { justify-content: flex-start; }
+#turn-filter-status { margin: .1rem 0 .5rem; }
+#circuit-stats { margin: .2rem 0 .6rem; }
+#circuit-controls { justify-content: flex-start; }
+#circuit-controls button[aria-pressed="true"], #wide-graph[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
 .explanation { border-top: 1px solid var(--line); padding-top: 1rem; }
 .explanation p { overflow-wrap: anywhere; }
 .correction { max-width: 1240px; }

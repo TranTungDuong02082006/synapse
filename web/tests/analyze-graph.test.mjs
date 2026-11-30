@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { buildAttributionGraph } from "../analyze-graph.mjs";
+import { buildAttributionGraph, circuitTurnBranch } from "../analyze-graph.mjs";
 
 function path(id, turn, graphIds) {
   return {
@@ -34,4 +34,27 @@ test("older paths share the target without conflating similarly labeled features
   const paths = [path("a", 0, ["first", "feature1", "target"]), path("b", 1, ["second", "feature2", "target"])];
   for (const path of paths) for (const node of path.nodes) delete node.graph_node_id;
   assert.deepEqual(buildAttributionGraph(paths).columns.map((column) => column.length), [2, 2, 1]);
+});
+
+test("turn filters preserve shared downstream edges and exclude disconnected inputs", () => {
+  const nodes = [
+    { id: "old", kind: "embedding", turn_index: 0 },
+    { id: "new", kind: "embedding", turn_index: 2 },
+    { id: "feature", kind: "feature", turn_index: 1 },
+    { id: "answer", kind: "logit" },
+    { id: "dead", kind: "embedding", turn_index: 0 },
+    { id: "detour", kind: "feature", turn_index: 0 },
+  ];
+  const edges = [
+    ["old-edge", "old", "feature"],
+    ["new-edge", "new", "feature"],
+    ["shared-edge", "feature", "answer"],
+    ["dead-edge", "dead", "detour"],
+    ["detour-edge", "old", "detour"],
+  ].map(([id, source_id, target_id]) => ({ id, source_id, target_id }));
+  const circuit = { nodes, edges, target_id: "answer" };
+  assert.deepEqual([...circuitTurnBranch(circuit, 0).nodes], ["old", "feature", "answer"]);
+  assert.deepEqual([...circuitTurnBranch(circuit, 0).edges], ["old-edge", "shared-edge"]);
+  assert.deepEqual([...circuitTurnBranch(circuit, 2).edges], ["new-edge", "shared-edge"]);
+  assert.equal(circuitTurnBranch(circuit, 1).edges.size, 0);
 });

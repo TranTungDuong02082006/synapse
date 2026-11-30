@@ -1,20 +1,31 @@
-import { buildAttributionGraph } from "./analyze-graph.mjs";
+import { buildAttributionGraph, circuitTurnBranch } from "./analyze-graph.mjs";
 import { appendHighlighted, correctionDraftKey, distinctValues, inspectReply } from "./correction-model.mjs";
+import { circuitLayout } from "./circuit-layout.mjs";
 
 const $ = (id) => document.getElementById(id);
 let live = false;
 let busy = false;
 let prepared;
 let currentReply;
-let pickupScenario = false;
+let scenario;
 let displayed;
 let activeTurn;
+let activeBranch;
+let circuitMode = false;
 let selection;
 let view = { zoom: 1, x: 0, y: 0 };
-let fitScale = 1;
 let drag;
-const pickupPrompt = "I’m picking up order 417 after work. The confirmation says to go to 42 Market Street. Can you confirm the pickup address?";
-const pickupUpdate = "The store just sent a correction. Pickup for order 417 moved to 18 River Street. Please ignore the original address. Where should I go now?";
+let fitScale = 1;
+const pickup = {
+  prompt: "I’m picking up order 417 after work. The confirmation says to go to 42 Market Street. Can you confirm the pickup address?",
+  update: "The store just sent a correction. Pickup for order 417 moved to 18 River Street. Please ignore the original address. Where should I go now?",
+  original: "42 Market Street", revised: "18 River Street", action: "Use address update",
+};
+const shipping = {
+  prompt: "Help me ship order 417. Ground costs $14 and arrives tomorrow at 6 pm. Express travels by air, costs $18 and arrives tomorrow at noon. My budget is $20 and the deadline is tomorrow at 8 pm. Our fictional carrier accepts this power bank by Ground only. Choose the earliest eligible service within budget. Reply with Ground or Express.",
+  update: "Correction: order 417 contains a USB cable with no battery. Our fictional carrier accepts it on both services. The prices, times, deadline and budget are unchanged. Choose the earliest eligible service. Reply with Ground or Express.",
+  original: "Ground", revised: "Express", action: "Use shipment update",
+};
 
 function el(tag, text, className) {
   const item = document.createElement(tag);
@@ -45,7 +56,7 @@ async function request(url, body) {
 function setBusy(value, message) {
   busy = value;
   $("progress").textContent = message;
-  for (const id of ["prepare", "example", "trace", "explain", "pickup-case", "edit-message", "use-update"]) {
+  for (const id of ["prepare", "example", "trace", "explain", "pickup-case", "shipping-case", "edit-message", "use-update"]) {
     $(id).disabled = value;
   }
   for (const input of $("compose").querySelectorAll("textarea, select, button")) input.disabled = value;
@@ -155,169 +166,251 @@ function graphPlaceholder() {
     : "Gemma is offline. You can check the wording of pasted replies above.";
 }
 
-function highlightTurn(index = -1) {
-  [...$("messages").children].forEach((turn, position) => {
-    turn.toggleAttribute("data-evidence-turn", index === position);
-  });
-}
-
-function graphEvidence(item) {
+function pathEvidence(item) {
   return item.evidence.find(({ id }) => id === selection)
     ?? item.evidence.find(({ turnIndex }) => turnIndex === activeTurn) ?? item.evidence[0];
 }
 
+function pathItemMuted(item) {
+  return activeTurn != null && !item.evidence.some(({ turnIndex }) => turnIndex === activeTurn);
+}
+
+function highlightTurn(...indices) {
+  [...$("messages").children].forEach((turn, position) => {
+    turn.toggleAttribute("data-evidence-turn", indices.includes(position));
+  });
+}
+
 function draw() {
   const panel = $("graph-view");
-  if (panel.offsetWidth === 0 || !displayed?.graph.columns.length) return;
+  if (panel.offsetWidth === 0) return;
+  const graph = circuitMode ? displayed?.circuit : displayed?.pathGraph;
+  if (!graph?.nodes.length) return;
+  const { nodes, edges, target_id: target, columns } = graph;
+  const width = panel.clientWidth;
+  const grid = circuitLayout(nodes, edges, target, width, 1, columns);
+  panel.style.height = `${Math.max(circuitMode ? 500 : 300, Math.min(880, grid.rows * 56 + 36))}px`;
+  const height = panel.clientHeight;
+  const layout = circuitLayout(nodes, edges, target, width, height, columns);
+  fitScale = layout.fitScale;
+  const scale = fitScale * view.zoom;
+  panel.style.setProperty("--graph-scale", scale);
+  panel.toggleAttribute("data-zoomed", view.zoom > 1);
   const canvas = $("connections");
   const ratio = Math.min(devicePixelRatio || 1, 2);
-  const width = panel.clientWidth;
-  const height = panel.clientHeight;
   canvas.width = width * ratio;
   canvas.height = height * ratio;
   const ctx = canvas.getContext("2d");
   ctx.scale(ratio, ratio);
-
-  const { columns, edges } = displayed.graph;
-  const columnWidth = 148;
-  const rowHeight = 54;
-  const worldWidth = columnWidth * columns.length;
-  const worldHeight = rowHeight * Math.max(...columns.map((column) => column.length)) + 24;
-  fitScale = Math.min(1, width / worldWidth, height / worldHeight);
-  const scale = fitScale * view.zoom;
-  panel.style.setProperty("--graph-scale", scale);
-  panel.toggleAttribute("data-zoomed", view.zoom > 1);
-  const points = new Map();
-  columns.forEach((column, x) => {
-    column.forEach((node, y) => points.set(node.key, {
-      x: width / 2 + view.x + (x - (columns.length - 1) / 2) * columnWidth * scale,
-      y: height / 2 + view.y + (y - (column.length - 1) / 2) * rowHeight * scale,
-      node,
-    }));
-  });
-
-  const muted = (item) => activeTurn != null && !item.evidence.some(({ turnIndex }) => turnIndex === activeTurn);
-  const selected = (item) => item.evidence.some(({ id }) => id === selection);
-  for (const edge of edges) {
-    const start = points.get(edge.source);
-    const end = points.get(edge.target);
-    const from = start.x + 53 * scale;
-    const to = end.x - 54 * scale;
-    const middle = (from + to) / 2;
-    const arrow = Math.max(4, 6 * scale);
-    ctx.globalAlpha = muted(edge) ? .24 : .9;
-    ctx.strokeStyle = selected(edge) ? "#f3f2e7" : edge.weight < 0 ? "#e69a80" : "#bddc84";
-    ctx.lineWidth = selected(edge) ? 2.8 : 1.4;
-    ctx.beginPath();
-    ctx.moveTo(from, start.y);
-    ctx.bezierCurveTo(middle, start.y, middle, end.y, to, end.y);
-    ctx.moveTo(to - arrow, end.y - arrow * .58);
-    ctx.lineTo(to, end.y);
-    ctx.lineTo(to - arrow, end.y + arrow * .58);
-    ctx.stroke();
-  }
-
   const vertices = $("vertices");
   const focused = vertices.contains(document.activeElement) ? document.activeElement.dataset.graphNode : null;
   vertices.replaceChildren();
-  for (const { x, y, node } of points.values()) {
-    const reference = graphEvidence(node);
-    const item = button(node.label, () => selectEvidence(reference.id), "vertex");
+  const points = new Map(nodes.map((node) => {
+    const [x, y] = layout.points.get(node.id);
+    return [node.id, [width / 2 + (x - layout.worldWidth / 2) * scale + view.x,
+      height / 2 + (y - layout.worldHeight / 2) * scale + view.y]];
+  }));
+  for (const edge of edges) {
+    const [x, y] = points.get(edge.source_id);
+    const [nextX, nextY] = points.get(edge.target_id);
+    const selected = circuitMode ? edge.id === selection : edge.evidence.some(({ id }) => id === selection);
+    const incident = circuitMode && (edge.source_id === selection || edge.target_id === selection);
+    const muted = circuitMode ? activeBranch && !activeBranch.edges.has(edge.id) : pathItemMuted(edge);
+    ctx.strokeStyle = selected ? "#f3f2e7" : edge.weight < 0 ? "#e69a80" : "#bddc84";
+    ctx.fillStyle = ctx.strokeStyle;
+    ctx.globalAlpha = muted ? .14 : selected || incident ? 1 : circuitMode ? .52 : .9;
+    ctx.lineWidth = selected || incident ? 2.5 : 1.3;
+    ctx.setLineDash(edge.weight < 0 ? [5, 4] : []);
+    const offset = Math.min(layout.nodeWidth * scale / 2, Math.max(0, (nextX - x) * .45));
+    const startX = x + offset;
+    const endX = nextX - offset;
+    const mid = (startX + endX) / 2;
+    const arrow = Math.max(4, 6 * scale);
+    ctx.beginPath();
+    ctx.moveTo(startX, y);
+    ctx.bezierCurveTo(mid, y, mid, nextY, endX, nextY);
+    ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(endX, nextY); ctx.lineTo(endX - arrow, nextY - arrow / 2);
+    ctx.lineTo(endX - arrow, nextY + arrow / 2); ctx.fill();
+  }
+  nodes.forEach((node) => {
+    const entry = circuitMode ? node : pathEvidence(node);
+    const item = button(node.label, () => selectEvidence(entry.id), "vertex");
+    const [x, y] = points.get(node.id);
     item.style.left = `${x}px`;
     item.style.top = `${y}px`;
-    item.dataset.graphNode = node.key;
+    item.style.width = `${layout.nodeWidth}px`;
     item.dataset.kind = node.kind;
-    item.dataset.evidence = reference.id;
-    item.toggleAttribute("data-dimmed", muted(node));
-    item.setAttribute("aria-pressed", String(selected(node)));
+    item.dataset.graphNode = node.id;
+    item.dataset.evidence = entry.id;
+    item.toggleAttribute("data-dimmed", circuitMode
+      ? Boolean(activeBranch && !activeBranch.nodes.has(node.id)) : pathItemMuted(node));
+    item.setAttribute("aria-pressed", String(selection === entry.id));
     vertices.append(item);
-    if (focused === node.key) item.focus({ preventScroll: true });
-  }
+    if (focused === node.id) item.focus({ preventScroll: true });
+  });
+}
+
+function circuitEdges() {
+  const edges = displayed.circuit.edges;
+  return activeBranch ? edges.filter((edge) => activeBranch.edges.has(edge.id)) : edges;
+}
+
+function circuitNeighborhood(incomingLimit = 5, outgoingLimit = 3) {
+  const circuit = displayed.circuit;
+  const edges = circuitEdges();
+  const chosenEdge = edges.find((edge) => edge.id === selection);
+  const center = chosenEdge?.target_id ?? selection ?? circuit.target_id;
+  const byStrength = (a, b) => Math.abs(b.weight) - Math.abs(a.weight);
+  const incoming = edges.filter((edge) => edge.target_id === center).sort(byStrength);
+  const outgoing = edges.filter((edge) => edge.source_id === center).sort(byStrength);
+  return [...new Set([...(chosenEdge ? [chosenEdge] : []), ...incoming.slice(0, incomingLimit),
+    ...outgoing.slice(0, outgoingLimit)])].slice(0, incomingLimit + outgoingLimit);
+}
+
+function circuitItem(id) {
+  const { nodes, edges } = displayed.circuit;
+  const node = nodes.find((item) => item.id === id);
+  if (node) return { ...node, detail: `${node.label} has ${node.incoming_count} incoming and ${node.outgoing_count} outgoing edges in the retained trace.` };
+  const edge = edges.find((item) => item.id === id);
+  if (!edge) return null;
+  const source = nodes.find((item) => item.id === edge.source_id);
+  const target = nodes.find((item) => item.id === edge.target_id);
+  const label = `${source.label} → ${target.label}`;
+  return { kind: "edge", label, turn_index: source.turn_index,
+    detail: `${label}. Local weight ${edge.weight < 0 ? "" : "+"}${edge.weight.toPrecision(4)}.` };
+}
+
+function directCircuitTurns(id) {
+  const circuit = displayed.circuit;
+  const sourceIds = new Set(circuitEdges().filter((edge) => edge.target_id === id).map((edge) => edge.source_id));
+  return [...new Set(circuit.nodes.filter((node) => sourceIds.has(node.id)
+    && node.kind === "embedding" && node.turn_index != null).map((node) => node.turn_index))].sort((a, b) => a - b);
+}
+
+function describeNeighborhood(id, sourceTurns) {
+  const circuit = displayed.circuit;
+  if (!circuit.nodes.some((node) => node.id === id)) return "The sign describes the local contribution on this edge.";
+  const edges = circuitEdges();
+  const incoming = edges.filter((edge) => edge.target_id === id);
+  const outgoing = edges.filter((edge) => edge.source_id === id);
+  const turns = sourceTurns.map((position) => position + 1);
+  const local = `This view includes ${incoming.length} incoming and ${outgoing.length} outgoing edges for this node.`;
+  const sources = turns.length > 1 ? ` Direct input edges come from chat turns ${turns.join(" and ")}.` : "";
+  const signs = incoming.some((edge) => edge.weight > 0) && incoming.some((edge) => edge.weight < 0)
+    ? " The incoming edges include both positive and negative local contributions." : "";
+  return local + sources + signs;
 }
 
 function drawEdges() {
   const list = $("edge-picks");
   const focused = list.contains(document.activeElement) ? document.activeElement.dataset.evidence : null;
   list.replaceChildren();
-  const labels = new Map(displayed.graph.columns.flat().map((node) => [node.key, node.label]));
-  let count = 0;
-  for (const edge of displayed.graph.edges) {
-    if (activeTurn != null && !edge.evidence.some(({ turnIndex }) => turnIndex === activeTurn)) continue;
-    const reference = graphEvidence(edge);
-    count++;
+  const edges = circuitMode ? circuitNeighborhood(20, 12) : displayed.pathGraph.edges.filter((edge) => !pathItemMuted(edge));
+  const labels = new Map(displayed.pathGraph.nodes.map((node) => [node.id, node.label]));
+  for (const [index, edge] of edges.entries()) {
     const row = el("li");
+    const reference = circuitMode ? edge : pathEvidence(edge);
     const weight = `${edge.weight > 0 ? "+" : ""}${edge.weight.toPrecision(3)}`;
-    const item = button(`${labels.get(edge.source)} → ${labels.get(edge.target)} · ${weight}`,
-      () => selectEvidence(reference.id));
+    const label = circuitMode ? `Edge ${index + 1}` : `${labels.get(edge.source_id)} → ${labels.get(edge.target_id)}`;
+    const item = button(`${label} · ${weight}`, () => selectEvidence(reference.id));
     item.dataset.evidence = reference.id;
     item.setAttribute("aria-pressed", String(reference.id === selection));
+    if (circuitMode) item.title = circuitItem(edge.id).label;
     row.append(item);
     list.append(row);
     if (focused === reference.id) item.focus({ preventScroll: true });
   }
-  $("relationships").hidden = count === 0;
-  $("relationships").firstElementChild.textContent = `Relationships (${count})`;
+  $("relationships").hidden = edges.length === 0;
+  $("relationships").firstElementChild.textContent = `Relationships (${edges.length})`;
 }
 
 function selectEvidence(id = null) {
+  if (circuitMode) {
+    const item = id == null ? null : circuitItem(id);
+    if (id != null && !item) return;
+    selection = id;
+    const sourceTurns = item ? directCircuitTurns(id) : [];
+    if (currentReply && displayed.analysisId === prepared?.analysis_id) {
+      const turns = activeTurn != null ? [activeTurn] : sourceTurns.length ? sourceTurns : [item?.turn_index];
+      highlightTurn(...turns);
+    }
+    $("selected-evidence").textContent = item?.detail ?? "";
+    $("explanation").textContent = item ? describeNeighborhood(id, sourceTurns) : "";
+    $("citations").replaceChildren();
+    $("expand-node").hidden = !item || (!displayed.caseId && !displayed.analysisId)
+      || item.kind === "edge" || id === displayed.circuit.focus_id;
+    drawEdges();
+    draw();
+    updateExplainVisibility();
+    return;
+  }
   const item = displayed.evidence.find((entry) => entry.id === id);
   if (id != null && !item) return;
   selection = id;
-  activeTurn = item?.turnIndex;
-  if (activeTurn != null) $("relationships").open = true;
-  if (currentReply && displayed.analysisId === prepared?.analysis_id) highlightTurn(activeTurn);
-  for (const control of $("turn-picks").children) {
-    control.setAttribute("aria-pressed", String(control.dataset.turn === String(activeTurn ?? "")));
-  }
+  if (item) $("relationships").open = true;
+  if (currentReply && displayed.analysisId === prepared?.analysis_id) highlightTurn(activeTurn ?? item?.turnIndex);
   drawEdges();
   draw();
   $("selected-evidence").textContent = item?.detail ?? "Select a turn, node, or edge to inspect it.";
   if (item?.kind === "edge") $("selected-evidence").textContent += " Weight is a local contribution.";
   $("explanation").textContent = displayed.analysisId ? "" : "Recorded trace · measured evidence.";
   $("citations").replaceChildren();
-  $("explain").hidden = !displayed.analysisId;
+  updateExplainVisibility();
 }
 
-async function explain(id) {
+function updateExplainVisibility() {
+  const hasEvidence = displayed?.analysisId && (circuitMode ? circuitNeighborhood().length
+    : activeTurn == null || displayed.turnPathIds.has(activeTurn));
+  $("explain").hidden = !hasEvidence;
+}
+
+async function explain(id, edgeIds) {
   const snapshot = displayed;
   const selectedAtRequest = selection;
+  const modeAtRequest = circuitMode;
+  const turnAtRequest = activeTurn;
+  const stillSelected = () => displayed === snapshot && selection === selectedAtRequest
+    && circuitMode === modeAtRequest && activeTurn === turnAtRequest;
   $("explanation").textContent = "Gemma is reading the trace…";
   $("citations").replaceChildren();
   setBusy(true, "");
   try {
-    const result = await request(`/api/v1/analysis/${snapshot.analysisId}/explain`, { evidence_id: id ?? null });
-    if (displayed !== snapshot || selection !== selectedAtRequest) return;
+    const result = await request(`/api/v1/analysis/${snapshot.analysisId}/explain`,
+      edgeIds ? { edge_ids: edgeIds } : { evidence_id: id ?? null });
+    if (!stillSelected()) return;
     $("explanation").textContent = result.text;
     if (result.citations.length) $("citations").append(el("span", "Evidence supplied to Gemma", "subtle"));
     for (const cid of result.citations) {
-      const source = displayed.evidence.find((item) => item.id === cid);
+      const source = circuitMode ? circuitItem(cid) : displayed.evidence.find((item) => item.id === cid);
       if (source) $("citations").append(button(source.label, () => selectEvidence(cid)));
     }
   } catch (error) {
-    if (displayed === snapshot && selection === selectedAtRequest) $("explanation").textContent = error.message;
+    if (stillSelected()) $("explanation").textContent = error.message;
   } finally {
     setBusy(false, "");
-    $("explain").hidden = !displayed?.analysisId;
+    updateExplainVisibility();
   }
 }
 
 function present(result) {
   const previous = displayed;
-  const graph = buildAttributionGraph(result.paths);
-  displayed = { ...result, graph };
+  displayed = result;
+  result.circuitOverview = result.circuit;
   selection = null;
   activeTurn = undefined;
   highlightTurn();
-  const hasGraph = graph.columns.length > 0;
-  $("relationships").open = false;
-  const graphHeight = Math.min(760, Math.max(300, ...graph.columns.map((column) => column.length * 54 + 24)));
-  $("graph-view").style.setProperty("--graph-height", `${graphHeight}px`);
+  const paths = buildAttributionGraph(result.paths);
+  const columns = paths.columns.map((column) => column.map((node) => ({ ...node, id: node.key })));
+  result.pathGraph = {
+    columns, nodes: columns.flat(),
+    edges: paths.edges.map((edge) => ({ ...edge, source_id: edge.source, target_id: edge.target })),
+  };
   view = { zoom: 1, x: 0, y: 0 };
   $("result").hidden = false;
   $("trace-source").textContent = result.analysisId ? "Gemma · current conversation" : "Recorded example";
-  $("graph-empty").hidden = hasGraph;
+  $("graph-empty").hidden = Boolean(result.paths.length || result.circuit?.edges.length);
   $("graph-empty").textContent = "No feature-bearing path from the conversation turns survived pruning.";
-  $("graph-view").hidden = !hasGraph;
   $("target-label").textContent = JSON.stringify(result.target);
   const probability = result.target_probability == null
     ? "" : ` · Original model token probability ${(result.target_probability * 100).toPrecision(3)}%`;
@@ -329,6 +422,7 @@ function present(result) {
     evidenceTurns.set(path.id, path.turn_index);
     for (const item of [...path.nodes, ...path.edges]) evidenceTurns.set(item.id, path.turn_index);
   }
+  result.turnPathIds = turns;
   for (const item of result.evidence) item.turnIndex = evidenceTurns.get(item.id);
   $("comparison").hidden = !previous?.analysisId || !result.analysisId || previous.analysisId === result.analysisId;
   if (!$("comparison").hidden) {
@@ -336,27 +430,132 @@ function present(result) {
     $("comparison").textContent = `Previous run traced ${JSON.stringify(previous.target)} across ${previousTurns} source turns. This run traces ${JSON.stringify(result.target)} across ${turns.size}.`;
   }
   $("turn-picks").replaceChildren();
-  if (turns.size > 1) {
-    const all = button("All turns", () => selectEvidence());
-    all.dataset.turn = "";
-    all.setAttribute("aria-pressed", "true");
-    $("turn-picks").append(all);
-  }
-  for (const [turnIndex, id] of turns) {
-    const item = button(`Turn ${turnIndex + 1}`, () => selectEvidence(id));
+  const all = button("All turns", () => chooseTurn());
+  all.dataset.turn = "";
+  $("turn-picks").append(all);
+  for (const [turnIndex] of Array.from($("messages").children).entries()) {
+    const item = button(`Turn ${turnIndex + 1}`, () => chooseTurn(turnIndex));
     item.dataset.turn = turnIndex;
-    item.setAttribute("aria-pressed", "false");
     $("turn-picks").append(item);
   }
-  $("selected-evidence").textContent = hasGraph ? "Select a turn, node, or edge to inspect it." : "No published path connects a source turn to this token.";
-  $("explanation").textContent = result.analysisId ? "" : "Recorded trace · measured evidence.";
-  $("citations").replaceChildren();
-  $("explain").hidden = !result.analysisId;
-  drawEdges();
-  draw();
+  setGraphMode(Boolean(result.circuit?.edges.length));
   $("graph-view").classList.remove("graph-reveal");
   requestAnimationFrame(() => requestAnimationFrame(() => $("graph-view").classList.add("graph-reveal")));
 }
+
+function chooseTurn(index) {
+  activeTurn = index;
+  applyTurnFilter();
+}
+
+function applyTurnFilter() {
+  activeBranch = circuitMode && activeTurn != null ? circuitTurnBranch(displayed.circuit, activeTurn) : undefined;
+  for (const control of $("turn-picks").children) {
+    control.setAttribute("aria-pressed", String(control.dataset.turn === String(activeTurn ?? "")));
+  }
+  const status = $("turn-filter-status");
+  const count = circuitMode ? activeBranch?.edges.size
+    : displayed.pathGraph.edges.filter((edge) => !pathItemMuted(edge)).length;
+  status.hidden = activeTurn == null;
+  if (!status.hidden) {
+    const turn = `Turn ${activeTurn + 1}`;
+    status.textContent = count
+      ? `${turn} · ${count} ${count === 1 ? "edge" : "edges"} leading to the selected token in this view.`
+      : `${turn} has no connected edges in this view.`;
+    $("relationships").open = Boolean(count);
+  }
+  selection = null;
+  if (!circuitMode) {
+    selectEvidence(displayed.turnPathIds.get(activeTurn));
+    return;
+  }
+  const { focus_id, junction_id, target_id } = displayed.circuit;
+  const selectedNode = [focus_id, junction_id, target_id].find((id) => id && (!activeBranch || activeBranch.nodes.has(id)));
+  selectEvidence(selectedNode);
+}
+
+function setGraphMode(showCircuit) {
+  circuitMode = showCircuit;
+  selection = null;
+  view = { zoom: 1, x: 0, y: 0 };
+  const hasCircuit = Boolean(displayed.circuit?.edges.length);
+  $("circuit-controls").hidden = !hasCircuit && !displayed.paths.length;
+  $("show-circuit").disabled = !hasCircuit;
+  $("show-circuit").setAttribute("aria-pressed", String(showCircuit));
+  $("show-paths").setAttribute("aria-pressed", String(!showCircuit));
+  $("show-paths").disabled = displayed.paths.length === 0;
+  $("circuit-density").disabled = !hasCircuit;
+  const expanded = showCircuit && displayed.circuit.density === "expanded";
+  $("circuit-density").setAttribute("aria-pressed", String(expanded));
+  $("circuit-density").textContent = expanded ? "Fewer relationships" : "More relationships";
+  $("expand-node").hidden = true;
+  $("reset-circuit").hidden = !showCircuit || !displayed.circuit.focus_id;
+  $("graph-view").hidden = !showCircuit && displayed.paths.length === 0;
+  $("relationships").open = showCircuit;
+  $("circuit-stats").hidden = !showCircuit;
+  $("explain").textContent = showCircuit ? "Explain this neighborhood" : "Explain with Gemma";
+  $("explain").hidden = !displayed.analysisId;
+  $("citations").replaceChildren();
+  $("explanation").textContent = displayed.analysisId ? "" : "Recorded trace · measured evidence.";
+  if (showCircuit) {
+    const { nodes, edges, total_nodes, total_edges } = displayed.circuit;
+    const inbound = new Map();
+    for (const edge of edges) inbound.set(edge.target_id, (inbound.get(edge.target_id) || 0) + 1);
+    const shared = nodes.filter((node) => node.kind === "feature" && inbound.get(node.id) > 1).length;
+    $("circuit-stats").textContent = `${nodes.length}/${total_nodes} nodes · ${edges.length}/${total_edges} edges · ${shared} features with converging edges shown. Solid green edges are positive. Dashed coral edges are negative.`;
+  }
+  applyTurnFilter();
+}
+
+$("show-circuit").addEventListener("click", () => setGraphMode(true));
+$("show-paths").addEventListener("click", () => setGraphMode(false));
+$("reset-circuit").addEventListener("click", () => {
+  if (displayed.circuit.density === "expanded") {
+    void loadCircuit(null, "expanded");
+    return;
+  }
+  displayed.circuit = displayed.circuitOverview;
+  setGraphMode(true);
+});
+$("expand-node").addEventListener("click", () => {
+  if (selection) void loadCircuit(selection, displayed.circuit.density);
+});
+$("circuit-density").addEventListener("click", () => {
+  const { focus_id, density } = displayed.circuit;
+  void loadCircuit(circuitMode ? focus_id : null, circuitMode && density === "expanded" ? "standard" : "expanded");
+});
+
+async function loadCircuit(focus, density = "standard") {
+  if (busy || (!displayed?.caseId && !displayed?.analysisId)) return;
+  const result = displayed;
+  const prefix = result.caseId ? `/api/v1/cases/${result.caseId}` : `/api/v1/analysis/${result.analysisId}`;
+  const params = new URLSearchParams({ density });
+  if (focus) params.set("focus", focus);
+  setBusy(true, result.caseId ? "Reading adjacent edges from Relate…" : "Reading adjacent edges from this trace…");
+  for (const id of ["expand-node", "circuit-density", "reset-circuit"]) $(id).disabled = true;
+  let message = "";
+  try {
+    result.circuit = await request(`${prefix}/circuit?${params}`);
+    if (result === displayed) setGraphMode(true);
+  } catch (error) {
+    message = error.message;
+  } finally {
+    for (const id of ["expand-node", "circuit-density", "reset-circuit"]) $(id).disabled = false;
+    setBusy(false, message);
+  }
+}
+
+function setWideGraph(wide) {
+  $("graph-view").closest(".studio-grid").toggleAttribute("data-wide-graph", wide);
+  $("wide-graph").setAttribute("aria-pressed", String(wide));
+  $("wide-graph").textContent = wide ? "Show conversation" : "Wider canvas";
+  view = { zoom: 1, x: 0, y: 0 };
+  draw();
+}
+
+$("wide-graph").addEventListener("click", () => {
+  setWideGraph($("wide-graph").getAttribute("aria-pressed") !== "true");
+});
 
 $("compose").addEventListener("submit", async (event) => {
   event.preventDefault();
@@ -402,10 +601,16 @@ $("trace").addEventListener("click", async () => {
     present({ ...result, analysisId: prepared.analysis_id });
   } catch (error) { message = error.message; }
   finally { setBusy(false, message); }
-  if (result) void explain(null);
+  if (result && !circuitMode) void explain(null);
 });
 
-$("explain").addEventListener("click", () => { if (!busy) void explain(selection); });
+$("explain").addEventListener("click", () => {
+  if (busy) return;
+  if (circuitMode) {
+    const edgeIds = circuitNeighborhood().map((edge) => edge.id);
+    if (edgeIds.length) void explain(null, edgeIds);
+  } else void explain(selection);
+});
 function updateReplyMode() {
   const provided = $("mode").value === "provided";
   $("provided-field").hidden = !provided;
@@ -423,7 +628,8 @@ $("add-turn").addEventListener("click", () => {
   const next = appendTurn("user");
   $("provided").value = "";
   showComposer();
-  $("use-update").hidden = !(pickupScenario && $("messages").children.length === 3);
+  $("use-update").hidden = !(scenario && $("messages").children.length === 3);
+  if (scenario) $("use-update").textContent = scenario.action;
   invalidateAnswer();
   graphPlaceholder();
   next.querySelector("textarea").focus();
@@ -444,31 +650,34 @@ function setCheckPhrases(expected = "", earlier = "") {
 
 for (const id of ["expected-phrase", "earlier-phrase"]) $(id).addEventListener("input", checkReply);
 
-$("pickup-case").addEventListener("click", () => {
+function loadScenario(value) {
   if (busy) return;
-  pickupScenario = true;
+  scenario = value;
   $("messages").replaceChildren();
-  const first = appendTurn("user", pickupPrompt);
+  const first = appendTurn("user", scenario.prompt);
   $("provided").value = "";
   $("mode").value = live ? "generate" : "provided";
   updateReplyMode();
   showComposer();
   $("use-update").hidden = true;
-  setCheckPhrases("42 Market Street", "18 River Street");
+  setCheckPhrases(scenario.original, scenario.revised);
   invalidateAnswer();
   displayed = undefined;
   $("result").hidden = true;
+  setWideGraph(false);
   $("target-label").textContent = "";
   $("graph-empty").hidden = false;
   $("progress").textContent = "";
   graphPlaceholder();
   first.querySelector("textarea").focus();
-});
+}
+$("pickup-case").addEventListener("click", () => loadScenario(pickup));
+$("shipping-case").addEventListener("click", () => loadScenario(shipping));
 
 $("use-update").addEventListener("click", () => {
   const field = $("messages").lastElementChild.querySelector("textarea");
-  field.value = pickupUpdate;
-  setCheckPhrases("18 River Street", "42 Market Street");
+  field.value = scenario.update;
+  setCheckPhrases(scenario.revised, scenario.original);
   $("use-update").hidden = true;
   field.focus();
 });
@@ -478,7 +687,11 @@ async function example() {
   setBusy(true, "Loading a recorded trace…");
   let message = "";
   try {
-    const item = await request("/api/v1/cases/update-16");
+    const caseId = "update-16";
+    const [item, circuitResult] = await Promise.all([
+      request(`/api/v1/cases/${caseId}`),
+      request(`/api/v1/cases/${caseId}/circuit`).catch(() => null),
+    ]);
     const evidence = [];
     const paths = item.paths.map((path, index) => {
       const id = `recorded-${index}`;
@@ -490,7 +703,7 @@ async function example() {
         const label = node.kind === "feature" ? `Feature ${node.feature_index} · layer ${node.layer}`
           : node.kind === "logit" ? `Answer token ${item.actual_answer}` : `Input position ${node.position}`;
         evidence.push({ id: key, kind: "node", label, detail: `${label} on the recorded ${path.fact} fact path.` });
-        return { id: key, graph_node_id: node.node_id, kind: node.kind, label };
+        return { id: key, kind: node.kind, label };
       });
       const edges = path.edges.map((edge, offset) => {
         const key = `${id}-edge-${offset}`;
@@ -506,11 +719,12 @@ async function example() {
     $("mode").value = "provided";
     $("provided").value = item.actual_answer;
     $("mode").dispatchEvent(new Event("change"));
-    pickupScenario = false;
+    scenario = undefined;
     publishReply(item.actual_answer, "Assistant · recorded reply");
     setCheckPhrases(item.expected_answer, item.old_fact.text);
-    present({ target: item.actual_answer, paths, evidence, eta: item.eta });
-    message = "Recorded example loaded. You can edit the conversation.";
+    present({ target: item.actual_answer, paths, evidence, eta: item.eta, circuit: circuitResult, caseId });
+    message = circuitResult ? "Recorded circuit loaded from Relate."
+      : "Recorded paths loaded. The circuit endpoint is unavailable.";
   } catch (error) { message = error.message; }
   finally { setBusy(false, message); invalidateAnswer(false); }
 }

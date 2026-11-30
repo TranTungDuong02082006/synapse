@@ -124,3 +124,37 @@ def test_expanded_release_links_stale_case_to_correct_case(tmp_path, monkeypatch
         assert response.status_code == 200
         assert any(case["case_id"] == "update-68" and case["correct"] for case in response.json())
         assert stale["evidence"][0]["delta"] == pytest.approx(2.2542572021484375)
+        circuit_url = "/api/v1/cases/update-16/circuit"
+        circuit_response = api.get(circuit_url)
+        assert circuit_response.status_code == 200
+        circuit = circuit_response.json()
+        assert circuit["total_nodes"] == 471
+        assert circuit["total_edges"] == 27739
+        assert 24 < len(circuit["nodes"]) <= 64
+        assert 42 < len(circuit["edges"]) <= 128
+        measured = load_measured_edges("update-16")
+        nodes = {node["id"]: node for node in circuit["nodes"]}
+        junction = circuit["junction_id"]
+        incoming = [edge for edge in circuit["edges"] if edge["target_id"] == junction]
+        assert len({nodes[edge["source_id"]]["turn_index"] for edge in incoming
+                    if nodes[edge["source_id"]]["kind"] == "embedding"}) >= 2
+        for edge in circuit["edges"]:
+            assert edge["weight"] == measured[edge["source_id"], edge["target_id"]]
+        response = api.get(circuit_url, params={"density": "expanded"})
+        assert response.status_code == 200
+        expanded = response.json()
+        assert expanded["density"] == "expanded"
+        assert len(circuit["nodes"]) < len(expanded["nodes"]) <= 120
+        assert len(circuit["edges"]) < len(expanded["edges"]) <= 280
+        assert {edge["id"] for edge in circuit["edges"]} < {edge["id"] for edge in expanded["edges"]}
+        for edge in expanded["edges"]:
+            assert edge["weight"] == measured[edge["source_id"], edge["target_id"]]
+        focused = api.get(circuit_url, params={"focus": junction})
+        assert focused.status_code == 200 and focused.json()["focus_id"] == junction
+        assert api.get(circuit_url, params={"focus": "not-a-node"}).status_code == 404
+
+
+def load_measured_edges(case_id):
+    dataset = json.loads((BACKEND / "artifacts/delay-expanded/dataset-v1.json").read_text())
+    case = next(case for case in dataset["cases"] if case["case_id"] == case_id)
+    return {(edge["source_id"], edge["target_id"]): edge["weight"] for edge in case["edges"]}

@@ -19,7 +19,10 @@
       <section class="composer" aria-labelledby="composer-title">
         <div class="chat-heading">
           <h2 id="composer-title">Conversation</h2>
-          <button type="button" id="pickup-case">Load pickup scenario</button>
+          <div class="chat-controls">
+            <button type="button" id="pickup-case">Load pickup scenario</button>
+            <button type="button" id="shipping-case">Load shipping scenario</button>
+          </div>
         </div>
         <form id="compose">
           <div id="messages"></div>
@@ -27,7 +30,7 @@
             <label for="mode">Reply source</label>
             <select id="mode"><option value="generate" disabled>Gemma</option><option value="provided" selected>Paste a reply</option></select>
             <label id="provided-field" for="provided">Assistant reply<textarea id="provided" rows="3" maxlength="4000" required></textarea></label>
-            <div class="chat-controls"><button class="primary" id="prepare" type="submit">Add pasted reply <span aria-hidden="true">↗</span></button><button type="button" id="use-update" hidden>Use address update</button></div>
+            <div class="chat-controls"><button class="primary" id="prepare" type="submit">Add pasted reply <span aria-hidden="true">↗</span></button><button type="button" id="use-update" hidden></button></div>
           </div>
         </form>
         <div class="chat-reply" id="chat-reply" hidden>
@@ -55,9 +58,22 @@
         </section>
         <div id="graph-empty">Send a message to Gemma to trace its reply.</div>
         <div id="result" hidden>
+          <div id="circuit-controls" class="graph-tools" role="group" aria-label="Graph view" hidden>
+            <button id="show-circuit" type="button" aria-pressed="true">Circuit</button>
+            <button id="show-paths" type="button" aria-pressed="false">Strongest paths</button>
+            <button id="circuit-density" type="button" aria-pressed="false">More relationships</button>
+          </div>
+          <div id="turn-picks" class="turn-picks" role="group" aria-label="Source turns"></div>
+          <p id="turn-filter-status" class="subtle" role="status" hidden></p>
           <p id="trace-source" class="subtle"></p>
-          <div id="turn-picks" class="turn-picks" aria-label="Source turns"></div>
-          <div class="graph-tools"><button id="zoom-in" type="button" aria-label="Zoom in">+</button><button id="zoom-out" type="button" aria-label="Zoom out">−</button><button id="reset-view" type="button">Fit</button></div>
+          <div class="graph-toolbar">
+            <div class="graph-tools graph-neighborhood">
+              <button id="expand-node" type="button" hidden>Open neighborhood</button>
+              <button id="reset-circuit" type="button" hidden>Back to overview</button>
+            </div>
+            <div class="graph-tools"><button id="zoom-in" type="button" aria-label="Zoom in">+</button><button id="zoom-out" type="button" aria-label="Zoom out">−</button><button id="reset-view" type="button">Fit</button><button id="wide-graph" type="button" aria-pressed="false">Wider canvas</button></div>
+          </div>
+          <p id="circuit-stats" class="subtle" hidden></p>
           <div id="graph-view" class="graph-view"><canvas id="connections" aria-hidden="true"></canvas><div id="vertices"></div></div>
           <p id="metrics" class="subtle"></p>
           <p id="comparison" class="subtle" hidden></p>

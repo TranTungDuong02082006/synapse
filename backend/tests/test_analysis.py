@@ -1,6 +1,7 @@
 from fastapi.testclient import TestClient
 
 from synapse_backend.api import create_app
+from synapse_backend.circuit import pack_circuit, select_circuit
 from synapse_backend.contracts import Edge, Node
 from synapse_backend.live_worker import project_paths, render_context
 
@@ -22,7 +23,51 @@ class ExampleWorker:
         return trace["target"] + ": " + evidence[0]["detail"]
 
 
+class CircuitWorker(ExampleWorker):
+    def trace(self, prepared, index):
+        result = super().trace(prepared, index)
+        nodes = [Node(node_id="old", kind="embedding", position=0, token_id=1),
+                 Node(node_id="new", kind="embedding", position=1, token_id=2),
+                 Node(node_id="feature", kind="feature", position=1, layer=1, feature_index=19),
+                 Node(node_id="out", kind="logit", position=1, token_id=3)]
+        edges = [Edge(source_id=source, target_id=target, weight=weight)
+                 for source, target, weight in (("old", "feature", -2), ("new", "feature", 3), ("feature", "out", 1))]
+        turns = [{"span": {"start": 0, "end": 1}}, {"span": {"start": 1, "end": 2}}]
+        def label(node):
+            return node.node_id
+
+        result["circuit"] = select_circuit(nodes, edges, "out", turns, label)
+        result["_circuit_data"] = pack_circuit(nodes, edges, "out", turns, label)
+        return result
+
+    def explain(self, trace, evidence):
+        return f'{evidence[0]["target"]["id"]}: {", ".join(str(item["weight"]) for item in evidence)}'
+
+
 CONTEXT = [{"role": "user", "content": "Delivery moved to Friday."}]
+
+
+def test_branch_explanation_is_bound_to_the_current_trace():
+    with TestClient(create_app(analysis_worker=CircuitWorker())) as api:
+        prepared = api.post("/api/v1/analysis", json={"messages": CONTEXT}).json()
+        base = "/api/v1/analysis/" + prepared["analysis_id"]
+        trace = api.post(base + "/trace", json={"index": 0}).json()
+        assert "_circuit_data" not in trace
+        circuit = trace["circuit"]
+        assert circuit["junction_id"] == "feature"
+        branch = [edge["id"] for edge in circuit["edges"] if edge["target_id"] == "feature"]
+        assert len(branch) == 2
+        assert api.post(base + "/explain", json={"edge_ids": branch}).json() == {
+            "text": "feature: 3.0, -2.0", "citations": branch,
+        }
+        assert api.post(base + "/explain", json={"edge_ids": [branch[0], "missing"]}).status_code == 404
+        assert api.post(base + "/explain", json={"edge_ids": [branch[0], branch[0]]}).status_code == 422
+        focused = api.get(base + "/circuit", params={"focus": "feature"})
+        assert focused.status_code == 200 and focused.json()["focus_id"] == "feature"
+        expanded = api.get(base + "/circuit", params={"density": "expanded"})
+        assert expanded.status_code == 200 and expanded.json()["density"] == "expanded"
+        assert expanded.json()["focus_id"] is None
+        assert api.get(base + "/circuit", params={"focus": "missing"}).status_code == 404
 
 
 def test_live_prepare_trace_and_grounded_selection():
