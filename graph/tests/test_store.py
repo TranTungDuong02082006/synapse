@@ -11,6 +11,35 @@ def store_path(tmp_path):
     return build(fixture_bundle(tmp_path), tmp_path / "out", profile="fixture", max_hops=6) / "atlas.rl"
 
 
+def test_staging_checks_both_facts_under_one_case_deadline(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from graph import paths, store
+
+    now = 0.0
+    monkeypatch.setattr(paths, "monotonic", lambda: now)
+    monkeypatch.setattr(store, "monotonic", lambda: now)
+    rank_paths = paths.rank_paths
+
+    def slow_rank(db, *args, **kwargs):
+        first_query = True
+
+        def execute(query, params):
+            nonlocal first_query, now
+            if first_query:
+                now += 6.0
+                first_query = False
+            return db.execute(query, params)
+
+        return rank_paths(SimpleNamespace(execute=execute), *args, **kwargs)
+
+    monkeypatch.setattr(paths, "rank_paths", slow_rank)
+    releases = tmp_path / "out"
+    with pytest.raises(RuntimeError, match="attribution traversal deadline exceeded"):
+        build(fixture_bundle(tmp_path), releases, profile="fixture", max_hops=6)
+    assert not list((releases / ".staging").iterdir())
+
+
 def test_adapter_contract(store_path):
     from graph import open_read_store
     from synapse_backend.contracts import CaseDetail, CaseSummary

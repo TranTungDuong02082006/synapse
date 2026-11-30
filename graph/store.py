@@ -7,8 +7,10 @@ import relate
 
 from .path_publication import verify_path
 from .paths import POLICY, REQUEST_TIMEOUT, SUPPORTED_MAX_HOPS, live_paths
+from .release import digest
 
 RELATED_QUERY = (Path(__file__).with_name("queries") / "related.cypher").read_text(encoding="utf-8")
+LOADED_SOURCE_SHA256 = digest(Path(__file__).read_bytes())
 
 
 def _span_fields(row):
@@ -131,3 +133,15 @@ def open_read_store(path: Path):
             yield ReadStore(db)
     except (OSError, relate.Error, relate.RelateError, relate.RelateNativeError) as exc:
         raise RuntimeError(f"cannot read Relate store at {path}") from exc
+
+
+def verify_release_cases(path, dataset_id, case_ids, max_hops):
+    for case_id in case_ids:
+        # Backend opens a fresh read-only handle for each case request.
+        with open_read_store(path) as store:
+            if store.dataset_id() != dataset_id:
+                raise RuntimeError("store dataset does not match the build")
+            if store._release["max_hops"] != max_hops:
+                raise RuntimeError("store path policy does not match the build")
+            if store.get_case(case_id) is None:
+                raise RuntimeError(f"case {case_id!r} is missing from the read store")

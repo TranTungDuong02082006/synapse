@@ -1,4 +1,4 @@
-"""Build and verify the path membership materialized inside a private release."""
+"""Build and reconcile the path membership materialized inside a release."""
 from pathlib import Path
 
 from .paths import POLICY, feature_keys, live_paths
@@ -56,19 +56,3 @@ def verify_path(db, trace, policy_key, fact, live):
     )]
     if steps != list(enumerate(live.keys)) or sorted(features) != sorted(feature_keys(db, live.keys)):
         raise RuntimeError("live path steps or features differ from published path")
-
-
-def verify_release_paths(store_path, bundle, max_hops):
-    import relate
-
-    with relate.connect(str(store_path), read_only=True) as db:
-        policy = db.execute(
-            "MATCH (:Dataset)-[:HAS_PATH_POLICY]->(p:PathPolicy) "
-            "RETURN p.key AS key, p.max_hops AS max_hops, p.version AS version"
-        ).single()
-        if policy["max_hops"] != max_hops or policy["version"] != POLICY:
-            raise RuntimeError("store path policy does not match the build")
-        for ids in bundle.cases.values():
-            trace = ids.trace_key
-            for fact, live in live_paths(db, trace, max_hops):
-                verify_path(db, trace, policy["key"], fact, live)

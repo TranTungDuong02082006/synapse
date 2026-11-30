@@ -113,13 +113,16 @@ def rank_paths(db, trace_key, fact_span, target_key, max_hops, *, deadline=None)
                 if prior is None or (units, ids) < (prior.units, prior.ids):
                     following[key] = _Prefix(units, ids, key, prefix)
                     next_degrees[key] = row["degree"]
+            _check_deadline(deadline)
         winner = following.pop(target_key, None)
         next_degrees.pop(target_key, None)
         # Ascending depth makes equal-cost paths with fewer hops win.
         if winner is not None and (best is None or winner.units < best.units):
             best = winner
         current, degrees = following, next_degrees
-    return best.as_result() if best is not None else None
+    result = best.as_result() if best is not None else None
+    _check_deadline(deadline)
+    return result
 
 
 def live_paths(db, trace_key, max_hops, *, deadline=None):

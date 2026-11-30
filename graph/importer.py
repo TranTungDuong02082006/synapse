@@ -11,6 +11,7 @@ from pathlib import Path
 import relate
 
 from . import contract, path_publication, paths, projection, release
+from . import store as read_store
 from .projection import normalize_edges, project
 from .release import canonical, digest, private_stage, save_sources
 
@@ -246,6 +247,7 @@ def build_recipe(schema, engine, profile, max_hops=None):
         graph_sources.update({
             Path(paths.__file__): paths.LOADED_SOURCE_SHA256,
             Path(path_publication.__file__): path_publication.LOADED_SOURCE_SHA256,
+            Path(read_store.__file__): read_store.LOADED_SOURCE_SHA256,
             paths.FRONTIER: digest(paths.FRONTIER_QUERY.encode()),
         })
     contract_file = contract.PRODUCER_SOURCE_FILE
@@ -304,7 +306,7 @@ def build_staging(bundle_dir, releases_dir, *, profile='measured', max_hops=None
         fingerprint, counts, lookup = verify_store(store, expected, bundle=bundle, derived=derived)
         verify_source_counts(bundle, counts)
         if derived is not None:
-            path_publication.verify_release_paths(store, bundle, max_hops)
+            read_store.verify_release_cases(store, bundle.dataset.dataset_id, bundle.cases, max_hops)
         checkpoint('after_verification')
         manifest = dict(status='verified_staging', build_id=stage.name, dataset_id=bundle.dataset.dataset_id,
                         dataset_sha256=bundle.dataset_sha256, file_hashes=dict(bundle.file_hashes),

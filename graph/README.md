@@ -93,7 +93,9 @@ handoff checks. The graph suite exercises the format with synthetic evidence.
 ## DB-2 staging and Backend
 
 With the pinned environment above, build a store with materialized path
-membership and verify the paths again after a read-only reopen:
+membership. Before writing the verified manifest, staging reads each case
+through the same read-only adapter as Backend, with one 10-second traversal
+deadline shared by both facts:
 
 ```bash
 stage=$("$graph_python" -m graph.importer --db2 \

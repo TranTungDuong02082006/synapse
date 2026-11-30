@@ -47,6 +47,30 @@ def test_frontier_budget_rejects_oversized_node():
         list(frontier_batches({"a": 8193}))
 
 
+def test_rank_paths_rejects_deadline_expired_processing_last_batch(monkeypatch):
+    from types import SimpleNamespace
+
+    from graph import paths
+
+    now = 0.0
+    monkeypatch.setattr(paths, "monotonic", lambda: now)
+
+    class SlowCost(float):
+        def as_integer_ratio(self):
+            nonlocal now
+            now = 11.0
+            return super().as_integer_ratio()
+
+    def execute(query, _params):
+        if query == paths.FRONTIER_QUERY:
+            return [{"src": "seed", "dst": "target", "local_id": "target",
+                     "degree": 0, "cost": SlowCost(1.0)}]
+        return [{"key": "seed", "local_id": "seed", "degree": 1}]
+
+    with pytest.raises(RuntimeError, match="attribution traversal deadline exceeded"):
+        paths.rank_paths(SimpleNamespace(execute=execute), "trace", (0, 1), "target", 1, deadline=10.0)
+
+
 def test_ranking_sign_ties_multitoken_and_hop_limit(tmp_path):
     from types import SimpleNamespace
 
