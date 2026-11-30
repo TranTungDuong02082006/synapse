@@ -162,6 +162,7 @@ textarea { padding: .65rem .75rem; resize: vertical; }
 .turn-input[data-role="user"] { background: var(--raised); margin-left: clamp(0px, 2vw, 2rem); }
 .turn-input[data-role="assistant"], .chat-reply { margin-right: clamp(0px, 2vw, 2rem); }
 .turn-input[data-evidence-turn] { border-color: var(--accent); }
+.chat-text mark { background: var(--accent); color: #182113; border-radius: .15em; }
 .turn-title, #reply-author { color: var(--muted); font-size: .85rem; font-weight: 650; }
 .chat-text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .chat-reply { display: grid; gap: .55rem; margin-top: .6rem; }
@@ -193,12 +194,16 @@ label { font-size: .92rem; }
 }
 @keyframes trace-reveal { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
 .graph-view .vertex { position: absolute; transform: translate(-50%, -50%) scale(var(--graph-scale, 1)); min-height: 45px; width: min(104px, 22%); padding: .25rem; color: var(--ink); background: var(--graph-node); font: 12px/1.18 var(--body); overflow-wrap: anywhere; }
+.vertex-caption { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.graph-view .vertex[data-kind="error"] { border-style: dashed; }
 .graph-view .vertex[data-dimmed]:not(:hover, :focus-visible) { opacity: .48; }
 .graph-view .vertex[data-kind="logit"] { background: var(--accent); color: var(--accent-ink); }
 .graph-view .vertex[data-kind="logit"]:hover { background: var(--accent-hover); }
 .graph-view .vertex[aria-pressed="true"], .turn-picks button[aria-pressed="true"], .edge-picks button[aria-pressed="true"] { border-color: var(--accent); }
 .turn-picks, .edge-picks, .citations, .graph-tools { display: flex; flex-wrap: wrap; gap: .45rem; margin-bottom: .5rem; }
-.edge-picks { padding: 0; list-style: none; }
+.edge-picks { display: grid; padding: 0; list-style: none; }
+.edge-picks button { text-align: left; }
+.selection-title { font-weight: 650; }
 .relationships { margin-bottom: .75rem; }
 .relationships summary { cursor: pointer; }
 .relationships .edge-picks { margin-top: .5rem; }

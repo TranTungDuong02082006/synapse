@@ -25,7 +25,7 @@ CIRCUIT_LIMITS = {
 
 
 def select_circuit(nodes: list[Node], edges: list[Edge], target: str, turns, label, *,
-                   focus=None, paths=(), anchor_spans=(), density: CircuitDensity = "standard"):
+                   focus=None, paths=(), anchor_spans=(), density: CircuitDensity = "standard", describe=None):
     limits = CIRCUIT_LIMITS["standard"]
     by_id = {node.node_id: node for node in nodes}
     if target not in by_id or (focus is not None and focus not in by_id):
@@ -163,6 +163,7 @@ def select_circuit(nodes: list[Node], edges: list[Edge], target: str, turns, lab
             "layer": node.layer, "position": node.position, "feature_id": node.feature_id,
             "turn_index": turn_index.get(node_id),
             "incoming_count": len(incoming[node_id]), "outgoing_count": len(outgoing[node_id]),
+            **(describe(node) if describe else {}),
         })
     result_edges = [
         {"id": f"circuit-edge:{edge.source_id}:{edge.target_id}", **edge.model_dump()}
@@ -180,13 +181,13 @@ def edge_evidence(circuit, edge):
     return {
         "id": edge["id"], "kind": "edge", "label": f'{source["label"]} → {target["label"]}',
         "detail": f'Local signed weight {edge["weight"]:+.5g}.',
-        "source": {key: source[key] for key in ("id", "kind", "layer", "position", "turn_index")},
-        "target": {key: target[key] for key in ("id", "kind", "layer", "position", "turn_index")},
+        "source": source,
+        "target": target,
         "weight": edge["weight"],
     }
 
 
-def pack_circuit(nodes, edges, target, turns, label):
+def pack_circuit(nodes, edges, target, turns, label, describe=None):
     """Keep the last live graph available for navigation without holding model tensors."""
     return zlib.compress(json.dumps({
         "nodes": [node.model_dump() for node in nodes],
@@ -194,6 +195,7 @@ def pack_circuit(nodes, edges, target, turns, label):
         "target": target,
         "turns": [{"span": turn["span"]} for turn in turns],
         "labels": {node.node_id: label(node) for node in nodes},
+        "descriptions": {node.node_id: describe(node) for node in nodes} if describe else {},
     }, separators=(",", ":"), allow_nan=False).encode())
 
 
@@ -202,4 +204,5 @@ def expand_circuit(data, focus, density: CircuitDensity = "standard"):
     nodes = [Node.model_validate(node) for node in content["nodes"]]
     edges = [Edge.model_validate(edge) for edge in content["edges"]]
     return select_circuit(nodes, edges, content["target"], content["turns"],
-                          lambda node: content["labels"][node.node_id], focus=focus, density=density)
+                          lambda node: content["labels"][node.node_id], focus=focus, density=density,
+                          describe=lambda node: content.get("descriptions", {}).get(node.node_id, {}))

@@ -1,6 +1,7 @@
 import { buildAttributionGraph, circuitTurnBranch } from "./analyze-graph.mjs";
 import { appendHighlighted, correctionDraftKey, distinctValues, inspectReply } from "./correction-model.mjs";
 import { circuitLayout } from "./circuit-layout.mjs";
+import { describeTraceNode, traceNodeName, traceRelationship, traceTechnicalDetails } from "./trace-explanation.mjs";
 
 const $ = (id) => document.getElementById(id);
 let live = false;
@@ -175,9 +176,27 @@ function pathItemMuted(item) {
   return activeTurn != null && !item.evidence.some(({ turnIndex }) => turnIndex === activeTurn);
 }
 
-function highlightTurn(...indices) {
+function highlightTurn(indices = [], anchors = []) {
   [...$("messages").children].forEach((turn, position) => {
-    turn.toggleAttribute("data-evidence-turn", indices.includes(position));
+    const original = turn.querySelector("textarea").value;
+    const text = turn.querySelector(".chat-text");
+    const points = Array.from(original);
+    const leading = points.length - Array.from(original.trimStart()).length;
+    const matchesTrace = displayed?.turnTexts[position] === original;
+    const spans = anchors.filter((anchor) => matchesTrace && anchor?.turn_index === position && anchor.text
+      && points.slice(anchor.start + leading, anchor.end + leading).join("") === anchor.text)
+      .sort((left, right) => left.start - right.start);
+    turn.toggleAttribute("data-evidence-turn", matchesTrace && (indices.includes(position) || Boolean(spans.length)));
+    if (!text) return;
+    text.replaceChildren();
+    let end = 0;
+    for (const span of spans) {
+      const start = span.start + leading;
+      if (start < end) continue;
+      text.append(points.slice(end, start).join(""), el("mark", span.text));
+      end = span.end + leading;
+    }
+    text.append(points.slice(end).join(""));
   });
 }
 
@@ -235,7 +254,12 @@ function draw() {
   }
   nodes.forEach((node) => {
     const entry = circuitMode ? node : pathEvidence(node);
-    const item = button(node.label, () => selectEvidence(entry.id), "vertex");
+    const label = traceNodeName(node);
+    const contextualSignal = ["feature", "error"].includes(node.kind) && node.anchor?.phrase;
+    const item = button(undefined, () => selectEvidence(entry.id), "vertex");
+    item.append(el("span", contextualSignal ? `“${node.anchor.phrase.trim()}”` : label, "vertex-caption"));
+    item.setAttribute("aria-label", label);
+    item.title = label;
     const [x, y] = points.get(node.id);
     item.style.left = `${x}px`;
     item.style.top = `${y}px`;
@@ -268,94 +292,96 @@ function circuitNeighborhood(incomingLimit = 5, outgoingLimit = 3) {
     ...outgoing.slice(0, outgoingLimit)])].slice(0, incomingLimit + outgoingLimit);
 }
 
-function circuitItem(id) {
-  const { nodes, edges } = displayed.circuit;
-  const node = nodes.find((item) => item.id === id);
-  if (node) return { ...node, detail: `${node.label} has ${node.incoming_count} incoming and ${node.outgoing_count} outgoing edges in the retained trace.` };
-  const edge = edges.find((item) => item.id === id);
-  if (!edge) return null;
-  const source = nodes.find((item) => item.id === edge.source_id);
-  const target = nodes.find((item) => item.id === edge.target_id);
-  const label = `${source.label} → ${target.label}`;
-  return { kind: "edge", label, turn_index: source.turn_index,
-    detail: `${label}. Local weight ${edge.weight < 0 ? "" : "+"}${edge.weight.toPrecision(4)}.` };
+function currentGraph() {
+  return circuitMode ? displayed.circuit : displayed.pathGraph;
 }
 
-function directCircuitTurns(id) {
-  const circuit = displayed.circuit;
-  const sourceIds = new Set(circuitEdges().filter((edge) => edge.target_id === id).map((edge) => edge.source_id));
-  return [...new Set(circuit.nodes.filter((node) => sourceIds.has(node.id)
-    && node.kind === "embedding" && node.turn_index != null).map((node) => node.turn_index))].sort((a, b) => a - b);
+function currentEdges() {
+  return circuitMode ? circuitEdges() : displayed.pathGraph.edges.filter((edge) => !pathItemMuted(edge));
 }
 
-function describeNeighborhood(id, sourceTurns) {
-  const circuit = displayed.circuit;
-  if (!circuit.nodes.some((node) => node.id === id)) return "The sign describes the local contribution on this edge.";
-  const edges = circuitEdges();
-  const incoming = edges.filter((edge) => edge.target_id === id);
-  const outgoing = edges.filter((edge) => edge.source_id === id);
-  const turns = sourceTurns.map((position) => position + 1);
-  const local = `This view includes ${incoming.length} incoming and ${outgoing.length} outgoing edges for this node.`;
-  const sources = turns.length > 1 ? ` Direct input edges come from chat turns ${turns.join(" and ")}.` : "";
-  const signs = incoming.some((edge) => edge.weight > 0) && incoming.some((edge) => edge.weight < 0)
-    ? " The incoming edges include both positive and negative local contributions." : "";
-  return local + sources + signs;
+function relationshipItem(edge, graph) {
+  const source = graph.nodes.find(({ id }) => id === edge.source_id);
+  const target = graph.nodes.find(({ id }) => id === edge.target_id);
+  const label = `${traceNodeName(source)} → ${traceNodeName(target)}`;
+  return { ...edge, kind: "edge", label, source, target };
+}
+
+function traceItem(id) {
+  const graph = currentGraph();
+  const matches = (item) => circuitMode ? item.id === id : item.evidence.some((entry) => entry.id === id);
+  const node = graph.nodes.find(matches);
+  if (node) return { ...node, label: traceNodeName(node) };
+  const edge = graph.edges.find(matches);
+  return edge ? relationshipItem(edge, graph) : displayed.evidence.find((entry) => entry.id === id);
 }
 
 function drawEdges() {
   const list = $("edge-picks");
   const focused = list.contains(document.activeElement) ? document.activeElement.dataset.evidence : null;
   list.replaceChildren();
-  const edges = circuitMode ? circuitNeighborhood(20, 12) : displayed.pathGraph.edges.filter((edge) => !pathItemMuted(edge));
-  const labels = new Map(displayed.pathGraph.nodes.map((node) => [node.id, node.label]));
-  for (const [index, edge] of edges.entries()) {
+  const graph = currentGraph();
+  const edges = circuitMode ? circuitNeighborhood(20, 12) : currentEdges();
+  for (const edge of edges) {
     const row = el("li");
     const reference = circuitMode ? edge : pathEvidence(edge);
-    const weight = `${edge.weight > 0 ? "+" : ""}${edge.weight.toPrecision(3)}`;
-    const label = circuitMode ? `Edge ${index + 1}` : `${labels.get(edge.source_id)} → ${labels.get(edge.target_id)}`;
-    const item = button(`${label} · ${weight}`, () => selectEvidence(reference.id));
+    const { source, target, weight } = relationshipItem(edge, graph);
+    const item = button(traceRelationship(source, target, weight), () => selectEvidence(reference.id));
     item.dataset.evidence = reference.id;
     item.setAttribute("aria-pressed", String(reference.id === selection));
-    if (circuitMode) item.title = circuitItem(edge.id).label;
     row.append(item);
     list.append(row);
     if (focused === reference.id) item.focus({ preventScroll: true });
   }
   $("relationships").hidden = edges.length === 0;
-  $("relationships").firstElementChild.textContent = `Relationships (${edges.length})`;
+}
+
+function showSelection(item) {
+  const heading = $("selected-evidence");
+  const summary = $("selection-summary");
+  const links = $("selection-links");
+  const metadata = $("selection-metadata");
+  links.replaceChildren();
+  metadata.replaceChildren();
+  heading.textContent = item?.label ?? "Select text, a signal or a relationship to inspect it.";
+  summary.textContent = "";
+  if (item?.kind === "edge") {
+    summary.textContent = traceRelationship(item.source, item.target, item.weight);
+  } else if (item?.kind === "turn") {
+    summary.textContent = "Follow the links from this message to the selected reply.";
+  } else if (item) {
+    const graph = currentGraph();
+    const byStrength = (left, right) => Math.abs(right.weight) - Math.abs(left.weight);
+    const edges = currentEdges().filter((edge) => edge.source_id === item.id || edge.target_id === item.id)
+      .sort(byStrength).map((edge) => relationshipItem(edge, graph));
+    const description = describeTraceNode(item, edges.filter((edge) => edge.target.id === item.id),
+      edges.filter((edge) => edge.source.id === item.id));
+    summary.textContent = description.text;
+    links.append(...description.relationships.map((text) => el("li", text)));
+  }
+  if (item && item.kind !== "turn") {
+    metadata.append(...traceTechnicalDetails(item).map((text) => el("li", text)));
+  }
+  links.hidden = !links.children.length;
+  metadata.hidden = !metadata.children.length;
 }
 
 function selectEvidence(id = null) {
-  if (circuitMode) {
-    const item = id == null ? null : circuitItem(id);
-    if (id != null && !item) return;
-    selection = id;
-    const sourceTurns = item ? directCircuitTurns(id) : [];
-    if (currentReply && displayed.analysisId === prepared?.analysis_id) {
-      const turns = activeTurn != null ? [activeTurn] : sourceTurns.length ? sourceTurns : [item?.turn_index];
-      highlightTurn(...turns);
-    }
-    $("selected-evidence").textContent = item?.detail ?? "";
-    $("explanation").textContent = item ? describeNeighborhood(id, sourceTurns) : "";
-    $("citations").replaceChildren();
-    $("expand-node").hidden = !item || (!displayed.caseId && !displayed.analysisId)
-      || item.kind === "edge" || id === displayed.circuit.focus_id;
-    drawEdges();
-    draw();
-    updateExplainVisibility();
-    return;
-  }
-  const item = displayed.evidence.find((entry) => entry.id === id);
+  const item = id == null ? null : traceItem(id);
   if (id != null && !item) return;
   selection = id;
-  if (item) $("relationships").open = true;
-  if (currentReply && displayed.analysisId === prepared?.analysis_id) highlightTurn(activeTurn ?? item?.turnIndex);
+  if (item && !circuitMode) $("relationships").open = true;
+  if (currentReply && (displayed.caseId || displayed.analysisId === prepared?.analysis_id)) {
+    const anchors = item?.kind === "edge" ? [item.source.anchor, item.target.anchor] : [item?.anchor];
+    highlightTurn([activeTurn ?? item?.turnIndex ?? item?.turn_index], anchors);
+  }
+  showSelection(item);
+  $("explanation").textContent = "";
+  $("citations").replaceChildren();
+  $("expand-node").hidden = !circuitMode || !item || item.kind === "edge"
+    || id === displayed.circuit.focus_id;
   drawEdges();
   draw();
-  $("selected-evidence").textContent = item?.detail ?? "Select a turn, node, or edge to inspect it.";
-  if (item?.kind === "edge") $("selected-evidence").textContent += " Weight is a local contribution.";
-  $("explanation").textContent = displayed.analysisId ? "" : "Recorded trace · measured evidence.";
-  $("citations").replaceChildren();
   updateExplainVisibility();
 }
 
@@ -382,7 +408,7 @@ async function explain(id, edgeIds) {
     $("explanation").textContent = result.text;
     if (result.citations.length) $("citations").append(el("span", "Evidence supplied to Gemma", "subtle"));
     for (const cid of result.citations) {
-      const source = circuitMode ? circuitItem(cid) : displayed.evidence.find((item) => item.id === cid);
+      const source = traceItem(cid);
       if (source) $("citations").append(button(source.label, () => selectEvidence(cid)));
     }
   } catch (error) {
@@ -396,6 +422,7 @@ async function explain(id, edgeIds) {
 function present(result) {
   const previous = displayed;
   displayed = result;
+  result.turnTexts = [...$("messages").children].map((turn) => turn.querySelector("textarea").value);
   result.circuitOverview = result.circuit;
   selection = null;
   activeTurn = undefined;
@@ -412,9 +439,15 @@ function present(result) {
   $("graph-empty").hidden = Boolean(result.paths.length || result.circuit?.edges.length);
   $("graph-empty").textContent = "No feature-bearing path from the conversation turns survived pruning.";
   $("target-label").textContent = JSON.stringify(result.target);
-  const probability = result.target_probability == null
-    ? "" : ` · Original model token probability ${(result.target_probability * 100).toPrecision(3)}%`;
-  $("metrics").textContent = result.eta == null ? probability : `Reconstruction error share ${(result.eta * 100).toFixed(1)}%${probability}`;
+  const metrics = [];
+  if (result.eta != null) {
+    metrics.push(`${(result.eta * 100).toFixed(1)}% of traced influence came from activity the identified features did not reconstruct.`);
+  }
+  if (result.target_probability != null) {
+    metrics.push(`Original model probability for this reply fragment: ${(result.target_probability * 100).toPrecision(3)}%.`);
+  }
+  $("metrics").textContent = metrics.join(" ");
+  $("technical-details").open = false;
   const turns = new Map();
   const evidenceTurns = new Map();
   for (const path of result.paths) {
@@ -697,20 +730,19 @@ async function example() {
       const id = `recorded-${index}`;
       const fact = path.fact === "old" ? item.old_fact : item.new_fact;
       const turnIndex = item.turns.findIndex((turn) => turn.turn_id === fact.turn_id);
-      evidence.push({ id, kind: "turn", label: `Turn ${turnIndex + 1}`, detail: item.turns[turnIndex].text });
+      evidence.push({ id, kind: "turn", label: item.turns[turnIndex].text });
       const nodes = path.nodes.map((node, offset) => {
-        const key = `${id}-node-${offset}`;
-        const label = node.kind === "feature" ? `Feature ${node.feature_index} · layer ${node.layer}`
-          : node.kind === "logit" ? `Answer token ${item.actual_answer}` : `Input position ${node.position}`;
-        evidence.push({ id: key, kind: "node", label, detail: `${label} on the recorded ${path.fact} fact path.` });
-        return { id: key, kind: node.kind, label };
+        const contextIndex = item.turns.findIndex(({ span }) => span.start <= node.position && node.position < span.end);
+        const context = circuitResult?.path_nodes?.[node.node_id];
+        return { ...node,
+          anchor: node.kind !== "logit" && contextIndex !== -1
+            ? { turn_index: contextIndex, phrase: item.turns[contextIndex].text.slice(0, 72) } : null,
+          ...(node.kind === "logit" ? { token_text: item.actual_answer } : {}),
+          ...context,
+          id: `${id}-node-${offset}`, graph_node_id: node.node_id,
+        };
       });
-      const edges = path.edges.map((edge, offset) => {
-        const key = `${id}-edge-${offset}`;
-        evidence.push({ id: key, kind: "edge", label: "Attribution edge",
-          detail: `${nodes[offset].label} → ${nodes[offset + 1].label}. Local weight ${edge.weight.toPrecision(4)}.` });
-        return { ...edge, id: key };
-      });
+      const edges = path.edges.map((edge, offset) => ({ ...edge, id: `${id}-edge-${offset}` }));
       return { id, turn_index: turnIndex, nodes, edges };
     });
     $("messages").replaceChildren();

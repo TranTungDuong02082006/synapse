@@ -147,6 +147,16 @@ def test_expanded_release_links_stale_case_to_correct_case(tmp_path, monkeypatch
         assert len(circuit["nodes"]) < len(expanded["nodes"]) <= 120
         assert len(circuit["edges"]) < len(expanded["edges"]) <= 280
         assert {edge["id"] for edge in circuit["edges"]} < {edge["id"] for edge in expanded["edges"]}
+        expanded_nodes = {node["id"]: node for node in expanded["nodes"]}
+        words = {node["position"]: node for node in expanded["nodes"] if node["kind"] == "embedding"}
+        assert [words[index]["token_text"].strip() for index in (6, 7, 8)] == ["color", "is", "purple"]
+        assert words[8]["anchor"]["phrase"] == "My favorite color is purple."
+        assert {node["anchor"]["phrase"] for node in expanded["nodes"] if node["feature_index"] == 1711} == {
+            "What is my current favorite color?", "Reply with one color only.",
+        }
+        edge = next(edge for edge in expanded["edges"] if edge["id"] == "circuit-edge:n190:n3253")
+        assert edge["weight"] < 0 and expanded_nodes[edge["target_id"]]["token_text"] == "Purple"
+        assert expanded["path_nodes"][words[8]["id"]]["anchor"] == words[8]["anchor"]
         for edge in expanded["edges"]:
             assert edge["weight"] == measured[edge["source_id"], edge["target_id"]]
         focused = api.get(circuit_url, params={"focus": junction})

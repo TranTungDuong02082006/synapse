@@ -75,19 +75,25 @@
           </div>
           <p id="circuit-stats" class="subtle" hidden></p>
           <div id="graph-view" class="graph-view"><canvas id="connections" aria-hidden="true"></canvas><div id="vertices"></div></div>
-          <p id="metrics" class="subtle"></p>
           <p id="comparison" class="subtle" hidden></p>
+          <section class="explanation" aria-labelledby="explanation-title">
+            <h3 id="explanation-title">Explanation</h3>
+            <p id="selected-evidence" class="selection-title"></p>
+            <p id="selection-summary"></p>
+            <ul id="selection-links" hidden></ul>
+            <p id="explanation" role="status" aria-live="polite"></p>
+            <div id="citations" class="citations"></div>
+            <button id="explain" type="button" hidden>Explain with Gemma</button>
+            <details id="technical-details" class="relationships">
+              <summary>Technical details</summary>
+              <ul id="selection-metadata" hidden></ul>
+              <p id="metrics" class="subtle"></p>
+            </details>
+          </section>
           <details id="relationships" class="relationships">
             <summary>Relationships</summary>
             <ul id="edge-picks" class="edge-picks" aria-label="Attribution edges"></ul>
           </details>
-          <section class="explanation" aria-labelledby="explanation-title">
-            <h3 id="explanation-title">Explanation</h3>
-            <p id="selected-evidence"></p>
-            <p id="explanation" role="status" aria-live="polite"></p>
-            <div id="citations" class="citations"></div>
-            <button id="explain" type="button" hidden>Explain with Gemma</button>
-          </section>
         </div>
       </section>
     </div>

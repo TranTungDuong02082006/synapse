@@ -2,7 +2,9 @@
 
 from synapse_backend.circuit import CircuitDensity, select_circuit
 from synapse_backend.contracts import Edge, Node
+from synapse_backend.trace_text import node_context
 
+from .recorded_text import recorded_spans
 from .relate import query
 
 
@@ -77,5 +79,18 @@ def read_circuit(store, case_id, focus, density: CircuitDensity = "standard"):
 
     paths = [[Edge.model_validate(edge) for edge in path["edges"]] for path in case["paths"]]
     anchors = [case["old_fact"]["span"], case["new_fact"]["span"]]
-    return select_circuit(nodes, edges, target, case["turns"], label, focus=focus, paths=paths,
-                          anchor_spans=anchors, density=density)
+    turns = case["turns"]
+    spans = recorded_spans(turns, nodes)
+
+    def describe(node):
+        return node_context(node, turns, spans, case["actual_answer"])
+
+    circuit = select_circuit(nodes, edges, target, turns, label, focus=focus, paths=paths,
+                             anchor_spans=anchors, density=density, describe=describe)
+    if circuit is not None and focus is None:
+        circuit["path_nodes"] = {
+            node.node_id: describe(node)
+            for path in case["paths"]
+            for node in map(Node.model_validate, path["nodes"])
+        }
+    return circuit

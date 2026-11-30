@@ -5,7 +5,7 @@ export function buildAttributionGraph(paths) {
     const keys = steps.map((step) => step.graph_node_id ?? (step.kind === "logit" ? "answer" : step.id));
     steps.forEach((step, index) => {
       const key = keys[index];
-      if (!nodes.has(key)) nodes.set(key, { key, label: step.label, kind: step.kind, evidence: [] });
+      if (!nodes.has(key)) nodes.set(key, { ...step, key, evidence: [] });
       nodes.get(key).evidence.push({ id: step.id, pathId: id, turnIndex });
     });
     links.forEach((link, index) => {
