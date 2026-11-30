@@ -18,6 +18,11 @@ pytestmark = pytest.mark.skipif(
 )
 
 
+@pytest.fixture(autouse=True)
+def use_legacy_cli_store(monkeypatch):
+    monkeypatch.setenv("SYNAPSE_STORE_FORMAT", "legacy")
+
+
 def test_measured_pilot_serves_timeline_and_path(tmp_path, monkeypatch):
     store = tmp_path / "atlas.rl"
     artifact = BACKEND / "artifacts" / "pilot"
