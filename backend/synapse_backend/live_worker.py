@@ -46,35 +46,40 @@ def project_paths(nodes, edges, logit_node_id, turns, decode):
     paths = []
     evidence = []
     for index, turn in enumerate(turns):
-        steps = strongest_path(graph, SimpleNamespace(span=Span(**turn["span"])))
-        if not steps:
+        fact = SimpleNamespace(span=Span(**turn["span"]))
+        primary = strongest_path(graph, fact)
+        if not primary:
             continue
-        path_nodes = []
-        path_edges = []
+        alternative = strongest_path(graph, fact, exclude_path=tuple(node_id for node_id, _ in primary))
         turn_id = f"turn-{index}"
         evidence.append({"id": turn_id, "kind": "turn", "label": f"Turn {index + 1}",
-                         "detail": f"This turn has a published {len(steps) - 1}-edge path to the target.",
+                         "detail": f"This turn has {'two published paths' if alternative else 'one published path'} to the target.",
                          "excerpt": turn["content"][:160]})
-        for offset, (node_id, weight) in enumerate(steps):
-            node = lookup[node_id]
-            if node.kind == "feature":
-                label = f"Feature {node.feature_index} · layer {node.layer}"
-            elif node.kind == "logit":
-                label = f"Answer token {decode(node.token_id)!r}"
-            elif node.kind == "embedding":
-                label = f"Input token {decode(node.token_id)!r}"
-            else:
-                label = f"Reconstruction error · layer {node.layer}"
-            key = f"{turn_id}-node-{offset}"
-            path_nodes.append({"id": key, "label": label, "kind": node.kind})
-            evidence.append({"id": key, "kind": "node", "label": label,
-                             "detail": f"On the published path from turn {index + 1}, at token position {node.position}."})
-            if offset:
-                key = f"{turn_id}-edge-{offset}"
-                path_edges.append({"id": key, "weight": weight})
-                evidence.append({"id": key, "kind": "edge", "label": "Attribution edge",
-                                 "detail": f"{path_nodes[-2]['label']} → {label}. Local signed weight {weight:.5g}."})
-        paths.append({"id": turn_id, "turn_index": index, "nodes": path_nodes, "edges": path_edges})
+        for path_id, steps in ((turn_id, primary), (f"{turn_id}-alt", alternative)):
+            if not steps:
+                continue
+            path_nodes = []
+            path_edges = []
+            for offset, (node_id, weight) in enumerate(steps):
+                node = lookup[node_id]
+                if node.kind == "feature":
+                    label = f"Feature {node.feature_index} · layer {node.layer}"
+                elif node.kind == "logit":
+                    label = f"Answer token {decode(node.token_id)!r}"
+                elif node.kind == "embedding":
+                    label = f"Input token {decode(node.token_id)!r}"
+                else:
+                    label = f"Reconstruction error · layer {node.layer}"
+                key = f"{path_id}-node-{offset}"
+                path_nodes.append({"id": key, "graph_node_id": node_id, "label": label, "kind": node.kind})
+                evidence.append({"id": key, "kind": "node", "label": label,
+                                 "detail": f"On the published path from turn {index + 1}, at token position {node.position}."})
+                if offset:
+                    key = f"{path_id}-edge-{offset}"
+                    path_edges.append({"id": key, "weight": weight})
+                    evidence.append({"id": key, "kind": "edge", "label": "Attribution edge",
+                                     "detail": f"{path_nodes[-2]['label']} → {label}. Local signed weight {weight:.5g}."})
+            paths.append({"id": path_id, "turn_index": index, "nodes": path_nodes, "edges": path_edges})
     return paths, evidence
 
 

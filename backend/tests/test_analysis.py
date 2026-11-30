@@ -82,3 +82,52 @@ def test_live_projection_preserves_direction_weight_and_turn_evidence():
     assert [node["kind"] for node in paths[0]["nodes"]] == ["embedding", "feature", "logit"]
     assert [edge["weight"] for edge in paths[0]["edges"]] == [-2, 3]
     assert evidence[0]["excerpt"] == "Changed to Friday"
+
+
+def test_live_projection_keeps_two_measured_branches_from_one_turn():
+    nodes = [
+        Node(node_id="left", kind="embedding", position=0, token_id=4),
+        Node(node_id="right", kind="embedding", position=1, token_id=5),
+        Node(node_id="shared", kind="feature", position=1, layer=2, feature_index=77),
+        Node(node_id="out", kind="logit", position=2, token_id=8),
+    ]
+    edges = [
+        Edge(source_id="left", target_id="shared", weight=2),
+        Edge(source_id="right", target_id="shared", weight=-1),
+        Edge(source_id="shared", target_id="out", weight=3),
+    ]
+    paths, evidence = project_paths(nodes, edges, "out", [
+        {"span": {"start": 0, "end": 2}, "content": "Changed to Friday"},
+    ], str)
+
+    assert [path["turn_index"] for path in paths] == [0, 0]
+    assert [[node["graph_node_id"] for node in path["nodes"]] for path in paths] == [
+        ["left", "shared", "out"], ["right", "shared", "out"],
+    ]
+    assert [[edge["weight"] for edge in path["edges"]] for path in paths] == [[2, 3], [-1, 3]]
+    assert sum(item["kind"] == "turn" for item in evidence) == 1
+    ids = {item["id"] for item in evidence}
+    assert all(item["id"] in ids for path in paths for item in path["nodes"] + path["edges"])
+
+
+def test_live_projection_keeps_divergent_relationships_from_one_input_token():
+    nodes = [
+        Node(node_id="in", kind="embedding", position=0, token_id=4),
+        Node(node_id="left", kind="feature", position=0, layer=1, feature_index=77),
+        Node(node_id="right", kind="feature", position=0, layer=2, feature_index=78),
+        Node(node_id="out", kind="logit", position=1, token_id=8),
+    ]
+    edges = [
+        Edge(source_id="in", target_id="left", weight=1),
+        Edge(source_id="in", target_id="right", weight=1),
+        Edge(source_id="left", target_id="out", weight=3),
+        Edge(source_id="right", target_id="out", weight=2),
+    ]
+
+    paths, _ = project_paths(nodes, edges, "out", [
+        {"span": {"start": 0, "end": 1}, "content": "Friday"},
+    ], str)
+
+    assert [[node["graph_node_id"] for node in path["nodes"]] for path in paths] == [
+        ["in", "left", "out"], ["in", "right", "out"],
+    ]

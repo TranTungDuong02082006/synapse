@@ -1,3 +1,4 @@
+import { buildAttributionGraph } from "./analyze-graph.mjs";
 import { appendHighlighted, correctionDraftKey, distinctValues, inspectReply } from "./correction-model.mjs";
 
 const $ = (id) => document.getElementById(id);
@@ -7,9 +8,10 @@ let prepared;
 let currentReply;
 let pickupScenario = false;
 let displayed;
-let activePath;
+let activeTurn;
 let selection;
 let view = { zoom: 1, x: 0, y: 0 };
+let fitScale = 1;
 let drag;
 const pickupPrompt = "I’m picking up order 417 after work. The confirmation says to go to 42 Market Street. Can you confirm the pickup address?";
 const pickupUpdate = "The store just sent a correction. Pickup for order 417 moved to 18 River Street. Please ignore the original address. Where should I go now?";
@@ -153,19 +155,20 @@ function graphPlaceholder() {
     : "Gemma is offline. You can check the wording of pasted replies above.";
 }
 
-function chosenPath() {
-  return displayed?.paths.find((path) => path.id === activePath);
-}
-
 function highlightTurn(index = -1) {
   [...$("messages").children].forEach((turn, position) => {
     turn.toggleAttribute("data-evidence-turn", index === position);
   });
 }
 
+function graphEvidence(item) {
+  return item.evidence.find(({ id }) => id === selection)
+    ?? item.evidence.find(({ turnIndex }) => turnIndex === activeTurn) ?? item.evidence[0];
+}
+
 function draw() {
   const panel = $("graph-view");
-  if (panel.offsetWidth === 0) return;
+  if (panel.offsetWidth === 0 || !displayed?.graph.columns.length) return;
   const canvas = $("connections");
   const ratio = Math.min(devicePixelRatio || 1, 2);
   const width = panel.clientWidth;
@@ -174,65 +177,102 @@ function draw() {
   canvas.height = height * ratio;
   const ctx = canvas.getContext("2d");
   ctx.scale(ratio, ratio);
-  const vertices = $("vertices");
-  const focused = vertices.contains(document.activeElement) ? document.activeElement.dataset.evidence : null;
-  vertices.replaceChildren();
-  const path = chosenPath();
-  if (!path) return;
-  const points = path.nodes.map((node, index) => {
-    const factor = index / Math.max(1, path.nodes.length - 1);
-    return [width * .5 + (width * (.13 + .74 * factor) - width * .5) * view.zoom + view.x,
-      height * .5 - Math.sin(factor * Math.PI * 2) * height * .21 * view.zoom + view.y];
+
+  const { columns, edges } = displayed.graph;
+  const columnWidth = 148;
+  const rowHeight = 54;
+  const worldWidth = columnWidth * columns.length;
+  const worldHeight = rowHeight * Math.max(...columns.map((column) => column.length)) + 24;
+  fitScale = Math.min(1, width / worldWidth, height / worldHeight);
+  const scale = fitScale * view.zoom;
+  panel.style.setProperty("--graph-scale", scale);
+  panel.toggleAttribute("data-zoomed", view.zoom > 1);
+  const points = new Map();
+  columns.forEach((column, x) => {
+    column.forEach((node, y) => points.set(node.key, {
+      x: width / 2 + view.x + (x - (columns.length - 1) / 2) * columnWidth * scale,
+      y: height / 2 + view.y + (y - (column.length - 1) / 2) * rowHeight * scale,
+      node,
+    }));
   });
-  for (let i = 1; i < points.length; i++) {
-    const [x, y] = points[i - 1], [nextX, nextY] = points[i];
-    const edge = path.edges[i - 1];
-    ctx.strokeStyle = edge.id === selection ? "#f3f2e7" : edge.weight < 0 ? "#e69a80" : "#bddc84";
-    ctx.lineWidth = edge.id === selection ? 3 : 1.3;
-    ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(nextX, nextY); ctx.stroke();
+
+  const muted = (item) => activeTurn != null && !item.evidence.some(({ turnIndex }) => turnIndex === activeTurn);
+  const selected = (item) => item.evidence.some(({ id }) => id === selection);
+  for (const edge of edges) {
+    const start = points.get(edge.source);
+    const end = points.get(edge.target);
+    const from = start.x + 53 * scale;
+    const to = end.x - 54 * scale;
+    const middle = (from + to) / 2;
+    const arrow = Math.max(4, 6 * scale);
+    ctx.globalAlpha = muted(edge) ? .24 : .9;
+    ctx.strokeStyle = selected(edge) ? "#f3f2e7" : edge.weight < 0 ? "#e69a80" : "#bddc84";
+    ctx.lineWidth = selected(edge) ? 2.8 : 1.4;
+    ctx.beginPath();
+    ctx.moveTo(from, start.y);
+    ctx.bezierCurveTo(middle, start.y, middle, end.y, to, end.y);
+    ctx.moveTo(to - arrow, end.y - arrow * .58);
+    ctx.lineTo(to, end.y);
+    ctx.lineTo(to - arrow, end.y + arrow * .58);
+    ctx.stroke();
   }
-  path.nodes.forEach((node, index) => {
-    const item = button(node.label, () => selectEvidence(node.id), "vertex");
-    item.style.left = `${points[index][0]}px`;
-    item.style.top = `${points[index][1]}px`;
+
+  const vertices = $("vertices");
+  const focused = vertices.contains(document.activeElement) ? document.activeElement.dataset.graphNode : null;
+  vertices.replaceChildren();
+  for (const { x, y, node } of points.values()) {
+    const reference = graphEvidence(node);
+    const item = button(node.label, () => selectEvidence(reference.id), "vertex");
+    item.style.left = `${x}px`;
+    item.style.top = `${y}px`;
+    item.dataset.graphNode = node.key;
     item.dataset.kind = node.kind;
-    item.dataset.evidence = node.id;
-    item.setAttribute("aria-pressed", String(selection === node.id));
+    item.dataset.evidence = reference.id;
+    item.toggleAttribute("data-dimmed", muted(node));
+    item.setAttribute("aria-pressed", String(selected(node)));
     vertices.append(item);
-    if (focused === node.id) item.focus({ preventScroll: true });
-  });
+    if (focused === node.key) item.focus({ preventScroll: true });
+  }
 }
 
 function drawEdges() {
-  $("edge-picks").replaceChildren();
-  for (const [index, edge] of (chosenPath()?.edges || []).entries()) {
+  const list = $("edge-picks");
+  const focused = list.contains(document.activeElement) ? document.activeElement.dataset.evidence : null;
+  list.replaceChildren();
+  const labels = new Map(displayed.graph.columns.flat().map((node) => [node.key, node.label]));
+  let count = 0;
+  for (const edge of displayed.graph.edges) {
+    if (activeTurn != null && !edge.evidence.some(({ turnIndex }) => turnIndex === activeTurn)) continue;
+    const reference = graphEvidence(edge);
+    count++;
     const row = el("li");
-    const prefix = edge.weight > 0 ? "+" : "";
-    const item = button(`Edge ${index + 1} · ${prefix}${edge.weight.toPrecision(3)}`, () => selectEvidence(edge.id));
-    item.dataset.evidence = edge.id;
+    const weight = `${edge.weight > 0 ? "+" : ""}${edge.weight.toPrecision(3)}`;
+    const item = button(`${labels.get(edge.source)} → ${labels.get(edge.target)} · ${weight}`,
+      () => selectEvidence(reference.id));
+    item.dataset.evidence = reference.id;
+    item.setAttribute("aria-pressed", String(reference.id === selection));
     row.append(item);
-    $("edge-picks").append(row);
+    list.append(row);
+    if (focused === reference.id) item.focus({ preventScroll: true });
   }
+  $("relationships").hidden = count === 0;
+  $("relationships").firstElementChild.textContent = `Relationships (${count})`;
 }
 
-function selectEvidence(id) {
+function selectEvidence(id = null) {
   const item = displayed.evidence.find((entry) => entry.id === id);
-  if (!item) return;
-  if (activePath !== item.path && item.path) {
-    activePath = item.path;
-    view = { zoom: 1, x: 0, y: 0 };
-    drawEdges();
-    draw();
-  }
+  if (id != null && !item) return;
   selection = id;
-  if (currentReply && (displayed.analysisId === prepared?.analysis_id)) highlightTurn(chosenPath()?.turn_index);
-  for (const control of document.querySelectorAll("[data-evidence]")) {
-    control.setAttribute("aria-pressed", String(control.dataset.evidence === id));
+  activeTurn = item?.turnIndex;
+  if (activeTurn != null) $("relationships").open = true;
+  if (currentReply && displayed.analysisId === prepared?.analysis_id) highlightTurn(activeTurn);
+  for (const control of $("turn-picks").children) {
+    control.setAttribute("aria-pressed", String(control.dataset.turn === String(activeTurn ?? "")));
   }
-  // Repaint the selected edge without replacing a focused canvas-overlay button.
-  if (item.kind === "edge") draw();
-  $("selected-evidence").textContent = item.detail;
-  if (item.kind === "edge") $("selected-evidence").textContent += " Weight is a local contribution.";
+  drawEdges();
+  draw();
+  $("selected-evidence").textContent = item?.detail ?? "Select a turn, node, or edge to inspect it.";
+  if (item?.kind === "edge") $("selected-evidence").textContent += " Weight is a local contribution.";
   $("explanation").textContent = displayed.analysisId ? "" : "Recorded trace · measured evidence.";
   $("citations").replaceChildren();
   $("explain").hidden = !displayed.analysisId;
@@ -263,36 +303,52 @@ async function explain(id) {
 
 function present(result) {
   const previous = displayed;
-  displayed = result;
+  const graph = buildAttributionGraph(result.paths);
+  displayed = { ...result, graph };
   selection = null;
-  activePath = result.paths[0]?.id;
-  highlightTurn(result.paths[0]?.turn_index);
+  activeTurn = undefined;
+  highlightTurn();
+  const hasGraph = graph.columns.length > 0;
+  $("relationships").open = false;
+  const graphHeight = Math.min(760, Math.max(300, ...graph.columns.map((column) => column.length * 54 + 24)));
+  $("graph-view").style.setProperty("--graph-height", `${graphHeight}px`);
   view = { zoom: 1, x: 0, y: 0 };
   $("result").hidden = false;
   $("trace-source").textContent = result.analysisId ? "Gemma · current conversation" : "Recorded example";
-  $("graph-empty").hidden = Boolean(activePath);
+  $("graph-empty").hidden = hasGraph;
   $("graph-empty").textContent = "No feature-bearing path from the conversation turns survived pruning.";
-  $("graph-view").hidden = !activePath;
+  $("graph-view").hidden = !hasGraph;
   $("target-label").textContent = JSON.stringify(result.target);
   const probability = result.target_probability == null
     ? "" : ` · Original model token probability ${(result.target_probability * 100).toPrecision(3)}%`;
   $("metrics").textContent = result.eta == null ? probability : `Reconstruction error share ${(result.eta * 100).toFixed(1)}%${probability}`;
+  const turns = new Map();
+  const evidenceTurns = new Map();
+  for (const path of result.paths) {
+    if (!turns.has(path.turn_index)) turns.set(path.turn_index, path.id);
+    evidenceTurns.set(path.id, path.turn_index);
+    for (const item of [...path.nodes, ...path.edges]) evidenceTurns.set(item.id, path.turn_index);
+  }
+  for (const item of result.evidence) item.turnIndex = evidenceTurns.get(item.id);
   $("comparison").hidden = !previous?.analysisId || !result.analysisId || previous.analysisId === result.analysisId;
   if (!$("comparison").hidden) {
-    $("comparison").textContent = `Previous run traced ${JSON.stringify(previous.target)} across ${previous.paths.length} source turns. This run traces ${JSON.stringify(result.target)} across ${result.paths.length}.`;
-  }
-  for (const item of result.evidence) {
-    item.path = result.paths.find((path) => item.id === path.id || path.nodes.some((node) => node.id === item.id)
-      || path.edges.some((edge) => edge.id === item.id))?.id;
+    const previousTurns = new Set(previous.paths.map((path) => path.turn_index)).size;
+    $("comparison").textContent = `Previous run traced ${JSON.stringify(previous.target)} across ${previousTurns} source turns. This run traces ${JSON.stringify(result.target)} across ${turns.size}.`;
   }
   $("turn-picks").replaceChildren();
-  for (const path of result.paths) {
-    const item = button(`Turn ${path.turn_index + 1}`, () => selectEvidence(path.id));
-    item.dataset.evidence = path.id;
+  if (turns.size > 1) {
+    const all = button("All turns", () => selectEvidence());
+    all.dataset.turn = "";
+    all.setAttribute("aria-pressed", "true");
+    $("turn-picks").append(all);
+  }
+  for (const [turnIndex, id] of turns) {
+    const item = button(`Turn ${turnIndex + 1}`, () => selectEvidence(id));
+    item.dataset.turn = turnIndex;
     item.setAttribute("aria-pressed", "false");
     $("turn-picks").append(item);
   }
-  $("selected-evidence").textContent = activePath ? "Select a turn, node, or edge to inspect it." : "No published path connects a source turn to this token.";
+  $("selected-evidence").textContent = hasGraph ? "Select a turn, node, or edge to inspect it." : "No published path connects a source turn to this token.";
   $("explanation").textContent = result.analysisId ? "" : "Recorded trace · measured evidence.";
   $("citations").replaceChildren();
   $("explain").hidden = !result.analysisId;
@@ -434,7 +490,7 @@ async function example() {
         const label = node.kind === "feature" ? `Feature ${node.feature_index} · layer ${node.layer}`
           : node.kind === "logit" ? `Answer token ${item.actual_answer}` : `Input position ${node.position}`;
         evidence.push({ id: key, kind: "node", label, detail: `${label} on the recorded ${path.fact} fact path.` });
-        return { id: key, kind: node.kind, label };
+        return { id: key, graph_node_id: node.node_id, kind: node.kind, label };
       });
       const edges = path.edges.map((edge, offset) => {
         const key = `${id}-edge-${offset}`;
@@ -481,7 +537,10 @@ function loadCorrectionDraft() {
 }
 
 $("example").addEventListener("click", example);
-$("zoom-in").addEventListener("click", () => { view.zoom = Math.min(3, view.zoom * 1.2); draw(); });
+$("zoom-in").addEventListener("click", () => {
+  view.zoom = Math.min(Math.max(3, 1.4 / fitScale), Math.max(view.zoom * 1.2, .8 / fitScale));
+  draw();
+});
 $("zoom-out").addEventListener("click", () => { view.zoom = Math.max(.55, view.zoom / 1.2); draw(); });
 $("reset-view").addEventListener("click", () => { view = { zoom: 1, x: 0, y: 0 }; draw(); });
 $("graph-view").addEventListener("pointerdown", (event) => {
