@@ -6,36 +6,56 @@
   <title>Analyze · Synapse</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="/studio.css">
-  <script src="/analyze.js" defer></script>
+  <script type="module" src="/analyze.js"></script>
 </head>
 <body>
   <header class="studio-header"><a class="wordmark" href="/">Synapse<span aria-hidden="true">.</span></a><nav><a href="/timeline.html">Update Timeline</a><button id="example" type="button">Try an example</button></nav></header>
   <main class="studio">
-    <div class="studio-heading"><h1>Analyze a conversation</h1><p id="worker" role="status">Checking live worker…</p></div>
+    <div class="studio-heading">
+      <h1>Analyze a conversation</h1>
+      <div class="studio-actions"><p id="worker" role="status">Checking live worker…</p><a class="primary" href="/correction.html">Test a correction <span aria-hidden="true">↗</span></a></div>
+    </div>
     <div class="studio-grid">
       <section class="composer" aria-labelledby="composer-title">
-        <h2 id="composer-title">Conversation</h2>
+        <div class="chat-heading">
+          <h2 id="composer-title">Conversation</h2>
+          <button type="button" id="pickup-case">Load pickup scenario</button>
+        </div>
         <form id="compose">
           <div id="messages"></div>
-          <button type="button" id="add-turn">Add exchange</button>
-          <label for="mode">Answer source</label>
-          <select id="mode"><option value="generate">Generate with Gemma</option><option value="provided">Use an existing answer</option></select>
-          <label id="provided-field" for="provided" hidden>Existing answer<textarea id="provided" rows="3" maxlength="4000"></textarea></label>
-          <button class="primary" id="prepare" type="submit" disabled>Prepare answer <span aria-hidden="true">↗</span></button>
+          <div id="reply-input">
+            <label for="mode">Reply source</label>
+            <select id="mode"><option value="generate" disabled>Gemma</option><option value="provided" selected>Paste a reply</option></select>
+            <label id="provided-field" for="provided">Assistant reply<textarea id="provided" rows="3" maxlength="4000" required></textarea></label>
+            <div class="chat-controls"><button class="primary" id="prepare" type="submit">Add pasted reply <span aria-hidden="true">↗</span></button><button type="button" id="use-update" hidden>Use address update</button></div>
+          </div>
         </form>
-        <p id="progress" role="status" aria-live="polite"></p>
-        <section id="targets" hidden aria-labelledby="targets-title">
-          <h2 id="targets-title">Answer</h2>
+        <div class="chat-reply" id="chat-reply" hidden>
+          <h3 id="reply-author">Assistant</h3>
           <p id="answer"></p>
-          <label for="token">Target token</label>
-          <select id="token"></select>
-          <button id="trace" class="primary" type="button">Analyze token <span aria-hidden="true">↗</span></button>
-        </section>
+          <div class="chat-controls"><button type="button" id="add-turn">Write a follow-up</button><button type="button" id="edit-message">Edit last message</button></div>
+        </div>
+        <p id="progress" role="status" aria-live="polite"></p>
       </section>
       <section class="observation" aria-labelledby="graph-title">
+        <section class="reply-check" aria-labelledby="reply-check-title">
+          <h2 id="reply-check-title">Check the reply</h2>
+          <div class="correction-values">
+            <label for="expected-phrase">Expected phrase<input id="expected-phrase" maxlength="100" placeholder="18 River Street"></label>
+            <label for="earlier-phrase">Earlier phrase<input id="earlier-phrase" maxlength="100" placeholder="42 Market Street"></label>
+          </div>
+          <p id="reply-check-status" class="subtle" role="status">Add two phrases to check which one appears in the assistant’s reply.</p>
+          <blockquote id="reply-check-text" class="reply-evidence" hidden></blockquote>
+        </section>
         <div class="graph-heading"><h2 id="graph-title">Attribution graph</h2><span id="target-label"></span></div>
-        <div id="graph-empty">Choose an answer token to reveal its connections.</div>
+        <section id="targets" hidden aria-label="Choose a token to trace">
+          <label for="token">Reply token</label>
+          <select id="token"></select>
+          <button id="trace" class="primary" type="button">Trace token <span aria-hidden="true">↗</span></button>
+        </section>
+        <div id="graph-empty">Send a message to Gemma to trace its reply.</div>
         <div id="result" hidden>
+          <p id="trace-source" class="subtle"></p>
           <div id="turn-picks" class="turn-picks" aria-label="Source turns"></div>
           <div class="graph-tools"><button id="zoom-in" type="button" aria-label="Zoom in">+</button><button id="zoom-out" type="button" aria-label="Zoom out">−</button><button id="reset-view" type="button">Fit</button></div>
           <div id="graph-view" class="graph-view"><canvas id="connections" aria-hidden="true"></canvas><div id="vertices"></div></div>

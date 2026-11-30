@@ -29,6 +29,10 @@ With the demo running, verify the release API with `python3 ops/smoke/smoke.py -
 
 The homepage leads into the Analyze workspace. Use **Try an example** to explore a recorded trace, or **Update Timeline** for the eight-case Relate demo. Both work on CPU.
 
+In Analyze, **Load pickup scenario** starts a chat about a fictional order. Ask for the pickup address, then use **Write a follow-up → Use address update** to test whether the assistant switches to the new location. **Check the reply** highlights literal address mentions. With Gemma configured, **Trace token** shows the feature paths for a selected reply token and links them to the original chat turns.
+
+Open **Test a correction** to create your own case. Enter the original and updated values, ask the same question before and after the correction, and paste the two replies. Synapse highlights the exact matching text and saves a JSON report. This comparison runs in the browser. With a configured worker, you can ask Gemma for either reply or open the revised conversation in Analyze to trace a token.
+
 For live tracing on your GPU host, use one Uvicorn worker and the environment below on that same host. Use a local **Gemma 3 1B IT Transformers** checkpoint and its matching Gemma Scope 2 transcoder. Live sessions keep conversation text in the server process for up to 30 minutes of access. Run on a private endpoint until you add authentication and a workload limit appropriate for your deployment.
 
 ```sh
@@ -40,6 +44,19 @@ UV_NO_SYNC=1 make demo
 ```
 
 Prepare a generated or pasted answer, pick one token and trace it. A pasted answer is scored using its earlier supplied tokens as context. The graph shows retained feature-bearing paths to the selected token. Gemma generates an explanation from the selected evidence, and the workspace links back to the evidence provided to it. Live analysis does not run knockout interventions. VRAM requirements and latency for this interactive worker still need a GPU smoke test.
+
+### NVIDIA T4 smoke test
+
+On a T4 with 16 GB of VRAM, start with the same 1B IT checkpoint and transcoder in `float32`. Verify that the server sees the T4, then set these variables before starting the worker:
+
+```sh
+nvidia-smi --query-gpu=index,name,memory.total --format=csv
+export SYNAPSE_LIVE_DEVICE=cuda:0
+export SYNAPSE_LIVE_DTYPE=float32
+UV_NO_SYNC=1 make demo
+```
+
+Open Analyze, load the pickup scenario and use Gemma for both replies. Trace a token from the address Gemma gives after the correction and check that the graph and explanation appear. Monitor VRAM during the first trace with `nvidia-smi -l 1` because the worker loads the tracer on demand and keeps the original model resident. If `float32` runs out of memory, restart with `SYNAPSE_LIVE_DTYPE=float16` and rerun both replies, the trace and the explanation. Record the actual GPU, dtype, peak VRAM and first-trace latency.
 
 ## Interface and design system
 

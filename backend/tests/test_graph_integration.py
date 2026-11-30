@@ -36,6 +36,9 @@ def test_measured_pilot_serves_timeline_and_path(tmp_path, monkeypatch):
         assert '<iframe id="workspace-preview" src="/analyze.html"' in intro
         assert api.get("/intro.js").status_code == 200
         assert api.get("/intro-scene.js").status_code == 200
+        assert 'href="/correction.html"' in api.get("/analyze.html").text
+        assert api.get("/correction.html").status_code == 200
+        assert "javascript" in api.get("/correction-model.mjs").headers["content-type"]
         assert api.get("/app.js").status_code == 200
         assert api.get("/healthz").json()["dataset_id"] == "synapse-update-pilot"
         assert api.get("/api/v1/cases").json()[0]["case_id"] == "update-0"
