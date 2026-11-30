@@ -9,6 +9,7 @@ import time
 from importlib.metadata import version
 from pathlib import Path
 
+from .bind_measurements import bind_context, write_checksums
 from .contracts import Case, Dataset, Edge, Fact, Knockout, Node, Revision, Scores, Span, Turn
 
 
@@ -421,12 +422,12 @@ def run(args):
         cases=cases,
     )
     data = (dataset.model_dump_json() + "\n").encode()
-    name = "dataset-v1.json"
-    (output / name).write_bytes(data)
-    (output / "SHA256SUMS").write_text("".join(
-        f"{hashlib.sha256((output / path).read_bytes()).hexdigest()}  {path}\n"
-        for path in (name, "measurements.json")
-    ))
+    measurements_path = output / "measurements.json"
+    measurements = json.loads(measurements_path.read_bytes())
+    bind_context(dataset, measurements, hashlib.sha256(data).hexdigest())
+    (output / "dataset-v1.json").write_bytes(data)
+    measurements_path.write_text(json.dumps(measurements, indent=2, allow_nan=False) + "\n")
+    write_checksums(output)
     print(json.dumps({"cases": [case.case_id for case in cases], "timings": timings, "dtype": args.dtype}))
 
 

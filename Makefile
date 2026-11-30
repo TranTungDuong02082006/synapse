@@ -1,22 +1,31 @@
-# --- Real backend demo (backend/ + graph/ + Relate store) ---
+# --- Measured demo with the verified Relate DB-2 release ---
 UV ?= uv
-STORE ?= data/graphs/demo/delay-expanded-v1.rl
 ARTIFACT ?= backend/artifacts/delay-expanded
+RELEASES ?= data/graphs/demo
+STORE ?= data/graphs/demo/delay-expanded-v1.rl
 HOST ?= 127.0.0.1
 PORT ?= 8000
 DATASET_ID ?= synapse-update-delay-expanded-v1
+DB2_HOPS ?= 8
 
-.PHONY: demo demo-store demo-stub
-demo-store: ## Ingest ARTIFACT into the Relate store at STORE
+DB2_STAGE = PYTHONPATH=.:backend $(UV) run --locked --project backend python -m graph.importer --db2 $(DB2_HOPS) --bundle "$(ARTIFACT)" --releases "$(RELEASES)"
+SERVE_DEMO = SYNAPSE_DATASET_ID="$(DATASET_ID)" PYTHONPATH=.:backend $(UV) run --locked --project backend python -m uvicorn synapse_backend.api:create_app --factory --host "$(HOST)" --port "$(PORT)"
+
+.PHONY: demo demo-store demo-legacy demo-stub
+demo-store: ## Build a verified DB-2 store and print its staging directory
+	$(DB2_STAGE)
+
+demo: ## Build and serve the verified DB-2 release
+	stage="$$($(DB2_STAGE))" && \
+		SYNAPSE_STORE_FORMAT=db2 SYNAPSE_STORE_PATH="$$stage/atlas.rl" $(SERVE_DEMO)
+
+demo-legacy: ## Run the demo with the original CLI importer and store adapter
 	RELATE="$(or $(RELATE),relate)" PYTHONPATH=.:backend $(UV) run --locked --project backend python -m graph.ingest "$(ARTIFACT)" "$(STORE)"
+	SYNAPSE_STORE_FORMAT=legacy SYNAPSE_STORE_PATH="$(STORE)" $(SERVE_DEMO)
 
-demo: demo-store ## Run the real backend demo on http://$(HOST):$(PORT) (default 8000)
-	RELATE="$(or $(RELATE),relate)" SYNAPSE_STORE_PATH="$(STORE)" SYNAPSE_DATASET_ID="$(DATASET_ID)" PYTHONPATH=.:backend $(UV) run --locked --project backend python -m uvicorn synapse_backend.api:create_app --factory --host "$(HOST)" --port "$(PORT)"
 # Synapse — build, run and smoke-test targets. Owner: deploy-server branch.
 #
-# Current stage: the stub API and the placeholder page from ops/ stand in for the real
-# backend/, web/ and Relate store. When those land, swap WEB_DIR / the server command
-# below, and keep the smoke targets as they are (they test the v1 contract, not the stub).
+# These targets exercise the development stub independently of the measured release.
 
 SHELL       := /bin/bash
 PYTHON      ?= python3

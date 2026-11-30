@@ -115,6 +115,12 @@ def run_available(base: str, api_only: bool, release: bool) -> None:
             check("  related lists each case once", len(rel_ids) == len(set(rel_ids)))
             check("  related is non-empty for a shared feature", bool(rel_ids))
 
+    off_path = next(((cid, fid) for fid, cids in by_feature.items() for cid in ids if cid not in cids), None)
+    if off_path:
+        cid, fid = off_path
+        status, related, _ = get(base, f"/api/v1/cases/{quote(cid, safe='')}/features/{quote(fid, safe='')}/related")
+        check("known feature off the case paths -> 200 []", status == 200 and related == [], f"got {status}: {related}")
+
     for label, path, want in [
         ("malformed case_id -> 400", "/api/v1/cases/" + quote("Bad ID!", safe=""), 400),
         ("unknown case_id -> 404", "/api/v1/cases/does-not-exist-000", 404),

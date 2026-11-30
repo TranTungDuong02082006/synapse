@@ -17,7 +17,7 @@ The local demo runs eight verified Update conversations. Core documents:
 
 ## Local demo
 
-From the repository root, run `make demo` with `uv` and Relate CLI v1.2.0, then open `http://127.0.0.1:8000`. Set `RELATE=/path/to/relate` if the executable is outside PATH. The demo imports the [measured eight-case dataset](backend/artifacts/delay-expanded/) and serves the Timeline. It requires no GPU, model weights or API key.
+From the repository root, run `make demo` with Python 3.11 or newer and `uv`, then open `http://127.0.0.1:8000`. The lockfile installs Relate 1.2.0 on supported macOS arm64 and Linux hosts. The demo builds a verified read-only store from the [measured eight-case dataset](backend/artifacts/delay-expanded/) and serves Analyze and Timeline on the same origin. It requires no GPU, model weights or API key.
 
 1. Open **Favorite color update 16**. The model answers Purple after the user corrects the color to blue.
 2. Click **Feature 4532 · Layer 0** and select **Favorite color update 68** under Related conversations.
@@ -65,7 +65,7 @@ on Windows, run this single-line command in PowerShell from the repository root:
 python ops/stub-api/server.py --host 127.0.0.1 --port 8765 --fixture backend/contracts/http-v1.example.json --web-dir web
 ```
 
-Open `http://127.0.0.1:8765/` for the Timeline, or
+Open `http://127.0.0.1:8765/timeline.html` for the Timeline, or
 `http://127.0.0.1:8765/design-system.html` for the catalogue. Keep the terminal
 running; press Ctrl+C to stop. This UI preview needs Python 3.10+ and no package
 installation, GPU, API key or Relate. The fixture is for development only.
