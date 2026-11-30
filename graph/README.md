@@ -54,7 +54,7 @@ a real measurement on synthetic Update prompts. The two-case contract example
 uses an explicit fixture profile and the measured importer rejects it.
 
 Normalization uses every retained incoming edge in the export
-(`retained_export_v1`). The approved read policy uses at most six hops and
+(`retained_export_v1`). The proposed read policy uses at most six hops and
 breaks equal costs by fewer hops, then by source-node-ID sequence. The graph
 contract returns an empty list for a globally known feature off the source
 case's published paths. The pinned Ops stub returns 404 for that condition.
@@ -65,14 +65,71 @@ DB-1 review owner is TranTungDuong02082006. The reproducible review inputs are
 the pinned handoff, both test commands, the two staging manifests and the
 engine and Python versions.
 
-## Knockout provenance
+## Measurement provenance and backend handoff
 
-The pinned pilot has no knockout. For measured evidence, the checksummed log
-must contain the producer's `knockouts` record and its original-model baseline
-trial. Add a matching entry to the log's `knockout_contexts` array with
-`case_id`, `evidence_id`, `turn_id`, `dataset_sha256`, `input_token_ids`,
-`prediction_position`, `old_token_id` and `new_token_id`. Graph reconciles
-these values, the decoded stale answer, and the logits and margin delta.
-The pinned exporter predates these context fields. The producer must record
-them for a future measured knockout bundle. The public dataset and HTTP
-evidence records retain their v1 shape.
+`measurements.json` is the canonical baseline log. Include exactly one trial for
+each exported case, using `case_id` or the existing `candidate` identifier for
+`update-<candidate>`. Keep the original decoded answer, predicted token ID, and
+candidate logits. Add `input_token_ids`, `prediction_position`, `old_token_id`
+and `new_token_id` from the original baseline inference. `prediction_position`
+is the zero-based final input position. Add `dataset_sha256` after serializing
+the final `dataset-v1.json`, using the digest of its exact bytes. The legacy
+exception requires both file digests from the pinned `60fe37b` pilot.
+
+The checksummed log at each evidence record's `log_ref` must include the
+matching `knockouts` row and a `knockout_contexts` entry with `case_id`,
+`evidence_id`, `turn_id` and the five binding fields listed above. Capture the
+prediction context from the original-model knockout and attach the final dataset
+digest at export. A separate evidence log may omit `trials`. Any trial it
+declares for an exported case must reconcile with the canonical baseline,
+including both candidate logits. Write `SHA256SUMS` after writing the final
+dataset and logs. The public dataset and HTTP evidence records retain their v1
+shape.
+
+The pinned exporter predates the context fields. Backend review of the additive
+log format and a producer-generated knockout imported into Relate remain DB-1
+handoff checks. The graph suite exercises the format with synthetic evidence.
+
+## DB-2 staging and Backend
+
+With the pinned environment above, build a store with materialized path
+membership and verify the paths again after a read-only reopen:
+
+```bash
+stage=$("$graph_python" -m graph.importer --db2 \
+  --bundle "$SYNAPSE_BACKEND_HANDOFF/artifacts/pilot" \
+  --releases "$(mktemp -d)")
+export SYNAPSE_STORE_PATH="$stage/atlas.rl"
+export SYNAPSE_DATASET_ID=$("$graph_python" -c \
+  'import os; from pathlib import Path; from graph import open_read_store
+with open_read_store(Path(os.environ["SYNAPSE_STORE_PATH"])) as store:
+    print(store.dataset_id())')
+"$graph_python" -m pytest -q graph/tests
+```
+
+Run the Backend with its default `open_relate_store` factory and these two
+environment variables. The adapter uses one read-only handle per request.
+`--db2` selects six hops. `--db2 8` builds a separate store under the
+eight-hop policy. Path ranking compares exact sums of stored binary64 edge
+costs, then hop count and source-local node IDs. Displayed cost is rounded to
+binary64 after ranking. Related cases require membership on a selected path in
+both cases. A known off-path feature returns HTTP 200 with `[]`; an unknown case
+or feature returns 404. The hop limit and off-path API response are provisional
+until Backend and Ops confirm the policy.
+
+On Linux x86-64 with Python 3.13.13 and Relate 1.2.0, DB-2 staging of the
+pinned pilot reproduced both six-hop reference winners:
+
+| Fact | Source node IDs | Cost |
+| --- | --- | ---: |
+| Old | `n2162 → n3 → n116 → n2227` | 6.814326641620647 |
+| New | `n2192 → n15 → n2227` | 5.512315678082731 |
+
+The winning edges retained their signed source weights. `EXPLAIN` used
+`Unwind → Expand → ProduceResults`. `PROFILE` confirmed an indexed start for
+the first old-fact frontier in the fixture and pilot, with one and 19 neighbor
+walks respectively. The frontier budget is 8,192 returned edges per statement.
+
+DB-2 staging has no `CURRENT` pointer. MVP acceptance requires a checksummed
+producer export of the eight measured cases, a read-only reopen, and a smoke
+test of `update-16 → feature 4532 → update-68 → knockout` through the Backend.

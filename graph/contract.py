@@ -69,6 +69,10 @@ PATH_PART = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]*")
 CHECKSUM_LINE = re.compile(r"([0-9a-fA-F]{64}) [ *](.+)")
 SURROGATE = re.compile(r"[\ud800-\udfff]")
 MEASUREMENTS = "measurements.json"
+LEGACY_PILOT_HASHES = (
+    "52d3b16dacd5a77959f03421a5d607ef013a4498378668cbfbeb3592b0515da5",
+    "8b0d6b67b9f0989f6d2fe8299d5f6b86aca14561438e6bc144ce0039d2cf3889",
+)
 FIXTURE_MARKER = "fixture-only"
 METHOD = "turn_attention_knockout"
 
@@ -254,6 +258,7 @@ def _validate_metadata(dataset: Dataset, profile: Profile) -> str:
         raise ContractError(f"source: {dataset.source!r} is invalid in the {profile!r} profile")
     if not dataset.dataset_id.strip():
         raise ContractError("dataset_id: expected a nonempty identifier")
+    _require_int64(dataset.seed, "seed")
     for name in ("model", "tokenizer", "transcoder"):
         ref = getattr(dataset, name)
         if not ref.name.strip() or not ref.revision.strip():
@@ -313,20 +318,51 @@ def _validate_edges(case: Case) -> None:
         raise ContractError(f"case {case.case_id!r} edges: attribution graph contains a cycle")
 
 
+def _require_int64(value: int, field: str) -> None:
+    if not -(2**63) <= value < 2**63:
+        raise ContractError(f"{field}: expected a signed 64-bit integer")
+
+
+def _answer_text(text: str) -> str:
+    return text.strip().casefold()
+
+
 def _validate_case(
     case: Case, dictionary_key: str, feature_keys: dict, aliases: dict, profile: Profile,
 ) -> None:
     prefix = f"case {case.case_id!r}"
     if not PUBLIC_ID.fullmatch(case.case_id):
         raise ContractError(f"{prefix} case_id: expected 1–128 ASCII letters, digits, underscores or hyphens")
-    if any(token < 0 for token in case.input_token_ids):
-        raise ContractError(f"{prefix} input_token_ids: expected nonnegative token IDs")
+    old_answer = _answer_text(case.old_fact.text)
+    new_answer = _answer_text(case.new_fact.text)
+    if not old_answer:
+        raise ContractError(f"{prefix} old_fact.text: expected a nonempty answer")
+    if not new_answer or old_answer == new_answer:
+        raise ContractError(f"{prefix} new_fact.text: expected a nonempty answer distinct from the old fact")
+    for field, actual, expected in (
+        ("expected_answer", case.expected_answer, new_answer),
+        ("actual_answer", case.actual_answer, new_answer if case.correct else old_answer),
+    ):
+        if _answer_text(actual) != expected:
+            raise ContractError(f"{prefix} {field}: disagrees with the corresponding fact")
+    for index, token in enumerate(case.input_token_ids):
+        field = f"{prefix} input_token_ids[{index}]"
+        _require_int64(token, field)
+        if token < 0:
+            raise ContractError(f"{field}: expected a nonnegative token ID")
+    for role, fact in (("old_fact", case.old_fact), ("new_fact", case.new_fact)):
+        _require_int64(fact.answer_token_id, f"{prefix} {role}.answer_token_id")
+    # Producer validation already bounds positions and span endpoints by len(input_token_ids).
     turns = sorted(case.turns, key=lambda turn: turn.span.start)
     for left, right in zip(turns, turns[1:]):
         if left.span.end > right.span.start:
             raise ContractError(f"{prefix} turns: overlapping spans for {left.turn_id!r} and {right.turn_id!r}")
     for index, node in enumerate(case.nodes):
         field = f"{prefix} nodes[{index}]"
+        for attr in ("layer", "feature_index", "token_id"):
+            value = getattr(node, attr)
+            if value is not None:
+                _require_int64(value, f"{field}.{attr}")
         if not node.node_id:
             raise ContractError(f"{field}.node_id: expected a nonempty identifier")
         if node.kind == "feature":
@@ -390,18 +426,34 @@ def _finite_logit(trial: dict, key: str, prefix: str) -> float:
     raise ContractError(f"{prefix}.{key}: expected a finite binary64 logit")
 
 
-def _find_trial(trials: list[dict], case: Case) -> tuple[float, float]:
-    prefix = f"case {case.case_id!r} measurements"
+def _check_prediction_context(record: dict, case: Case, dataset_sha256: str, prefix: str) -> None:
+    for field, expected in (
+        ("dataset_sha256", dataset_sha256),
+        ("input_token_ids", case.input_token_ids),
+        ("prediction_position", len(case.input_token_ids) - 1),
+        ("old_token_id", case.old_fact.answer_token_id),
+        ("new_token_id", case.new_fact.answer_token_id),
+    ):
+        _require_match(record.get(field), expected, f"{prefix}.{field}")
+
+
+def _find_trial(
+    trials: list[dict], case: Case, name: str, dataset_sha256: str | None, *, required: bool = True,
+) -> tuple[float, float] | None:
+    prefix = f"case {case.case_id!r} measurements {name!r} trial"
     matches = [
         trial for trial in trials
         if trial.get("case_id") == case.case_id or (
-            "case_id" not in trial and type(trial.get("candidate")) is int
-            and f"update-{trial['candidate']}" == case.case_id
+            type(trial.get("candidate")) is int and f"update-{trial['candidate']}" == case.case_id
         )
     ]
+    if not matches and not required:
+        return None
     if len(matches) != 1:
         raise ContractError(f"{prefix}.trials: expected exactly one baseline trial")
     trial = matches[0]
+    if "case_id" in trial:
+        _require_match(trial["case_id"], case.case_id, f"{prefix}.case_id")
     if "candidate" in trial:
         candidate = trial["candidate"]
         if (type(candidate) is not int or candidate < 0
@@ -410,14 +462,16 @@ def _find_trial(trials: list[dict], case: Case) -> tuple[float, float]:
             raise ContractError(f"{prefix}.candidate: disagrees with the case ID")
     fact = case.new_fact if case.correct else case.old_fact
     _require_match(trial.get("predicted_id"), fact.answer_token_id, f"{prefix}.predicted_id")
+    if "outcome" in trial:
+        _require_match(trial["outcome"], "correct" if case.correct else "stale", f"{prefix}.outcome")
     for field, expected in (
         ("decoded", case.actual_answer), ("old", case.old_fact.text), ("new", case.new_fact.text)
     ):
         value = trial.get(field)
         if not isinstance(value, str) or value.strip() != expected.strip():
             raise ContractError(f"{prefix}.{field}: disagrees with the dataset")
-    if not case.correct and trial["decoded"].strip().casefold() != case.old_fact.text.strip().casefold():
-        raise ContractError(f"{prefix}.decoded: expected the stale answer")
+    if dataset_sha256 is not None:
+        _check_prediction_context(trial, case, dataset_sha256, prefix)
     old_logit = _finite_logit(trial, "logit_old", prefix)
     new_logit = _finite_logit(trial, "logit_new", prefix)
     selected, other = (new_logit, old_logit) if case.correct else (old_logit, new_logit)
@@ -434,15 +488,8 @@ def _check_knockout_context(
     prediction_position = len(case.input_token_ids) - 1
     if target.position != prediction_position:
         raise ContractError(f"{prefix} prediction_position: expected the final input token")
-    for field, expected in (
-        ("dataset_sha256", dataset_sha256),
-        ("turn_id", item.turn_id),
-        ("input_token_ids", case.input_token_ids),
-        ("prediction_position", prediction_position),
-        ("old_token_id", case.old_fact.answer_token_id),
-        ("new_token_id", case.new_fact.answer_token_id),
-    ):
-        _require_match(context.get(field), expected, f"{prefix} context.{field}")
+    _require_match(context.get("turn_id"), item.turn_id, f"{prefix} context.turn_id")
+    _check_prediction_context(context, case, dataset_sha256, f"{prefix} context")
     for candidate, original, measured in (
         ("old", baseline[0], item.before.old), ("new", baseline[1], item.before.new),
     ):
@@ -468,6 +515,7 @@ def _verify_measurements(
                 raise ContractError(f"{prefix} log_ref: expected a checksummed bundled log")
             expected_by_log.setdefault(item.log_ref, {})[case.case_id, item.evidence_id] = item
 
+    legacy = profile == "measured" and (dataset_sha256, hashes.get(MEASUREMENTS)) == LEGACY_PILOT_HASHES
     baseline_trials = {}
     for name, expected in expected_by_log.items():
         if name not in files:
@@ -476,9 +524,13 @@ def _verify_measurements(
         prefix = f"measurements {name!r}"
         _require_match(log.get("seed"), dataset.seed, f"{prefix}.seed")
         _require_match(log.get("model_revision"), dataset.model.revision, f"{prefix}.model_revision")
-        trials = _list_field(log, "trials", prefix)
-        if name == MEASUREMENTS and profile == "measured":
-            baseline_trials = {case.case_id: _find_trial(trials, case) for case in dataset.cases}
+        canonical = name == MEASUREMENTS and profile == "measured"
+        trials = _list_field(log, "trials", prefix) if canonical or "trials" in log else []
+        if canonical:
+            baseline_trials = {
+                case.case_id: _find_trial(trials, case, name, None if legacy else dataset_sha256)
+                for case in dataset.cases
+            }
         contexts = {}
         if expected or "knockout_contexts" in log:
             required_cases = ", ".join(sorted({item.case_id for item in expected.values()}))
@@ -513,12 +565,24 @@ def _verify_measurements(
             case = cases_by_id[measured.case_id]
             trial = baseline_trials.get(measured.case_id)
             if trial is None:
-                trial = _find_trial(trials, case)
+                trial = _find_trial(trials, case, name, dataset_sha256)
             _check_knockout_context(case, matching, context, trial, dataset_sha256)
             locators[measured.case_id][measured.evidence_id] = EvidenceLocator(name, hashes[name], index)
             found.add(identity)
         if missing := expected.keys() - found:
             raise ContractError(f"{prefix}.knockouts: missing case/evidence pairs {sorted(missing)!r}")
+        if profile == "measured" and not canonical:
+            for case in dataset.cases:
+                trial = _find_trial(trials, case, name, dataset_sha256, required=False)
+                if trial is None:
+                    continue
+                for field, value, original in zip(
+                    ("logit_old", "logit_new"), trial, baseline_trials[case.case_id], strict=True,
+                ):
+                    if value != original:
+                        raise ContractError(
+                            f"case {case.case_id!r} {prefix} trial.{field}: disagrees with the canonical baseline"
+                        )
     return locators
 
 

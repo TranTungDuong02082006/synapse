@@ -10,7 +10,7 @@ from pathlib import Path
 
 import relate
 
-from . import contract, projection, release
+from . import contract, path_publication, paths, projection, release
 from .projection import normalize_edges, project
 from .release import canonical, digest, private_stage, save_sources
 
@@ -41,7 +41,21 @@ def write_relationships(db, group, rows, before_commit=None):
     _commit_rows(db, cypher, rows, 'relationships_created', relationship, before_commit)
 
 
-def write_store(path, graph, ddl, checkpoint):
+def _write_nodes(db, graph):
+    for labels, rows in graph.nodes.items():
+        query = f'UNWIND $rows AS row CREATE (n:{labels}) SET n = row RETURN count(n) AS created'
+        for start in range(0, len(rows), BATCH_SIZE):
+            _commit_rows(db, query, rows[start:start + BATCH_SIZE], 'nodes_created', labels)
+
+
+def _write_edges(db, graph, checkpoint):
+    for group, rows in graph.relationships.items():
+        for start in range(0, len(rows), BATCH_SIZE):
+            hook = partial(checkpoint, 'mid_edge_batch') if group[1] == 'ATTR' and start == 0 else None
+            write_relationships(db, group, rows[start:start + BATCH_SIZE], hook)
+
+
+def write_store(path, graph, ddl, checkpoint, derive=None):
     with relate.connect(str(path)) as db:
         db.autocommit = False
         try:
@@ -52,15 +66,14 @@ def write_store(path, graph, ddl, checkpoint):
         except BaseException:
             db.rollback()
             raise
-        for labels, rows in graph.nodes.items():
-            query = f'UNWIND $rows AS row CREATE (n:{labels}) SET n = row RETURN count(n) AS created'
-            for start in range(0, len(rows), BATCH_SIZE):
-                _commit_rows(db, query, rows[start:start + BATCH_SIZE], 'nodes_created', labels)
+        _write_nodes(db, graph)
         checkpoint('after_nodes')
-        for group, rows in graph.relationships.items():
-            for start in range(0, len(rows), BATCH_SIZE):
-                hook = partial(checkpoint, 'mid_edge_batch') if group[1] == 'ATTR' and start == 0 else None
-                write_relationships(db, group, rows[start:start + BATCH_SIZE], hook)
+        _write_edges(db, graph, checkpoint)
+        if derive is not None:
+            derived = derive(db)
+            _write_nodes(db, derived)
+            _write_edges(db, derived, checkpoint)
+            return derived
 
 
 def _properties(values):
@@ -127,7 +140,7 @@ def source_relationships(bundle):
             yield ids.node_keys[edge.source_id], 'ATTR', ids.node_keys[edge.target_id], edge.weight.hex()
 
 
-def verify_store(path, expected_fingerprint, *, bundle=None):
+def verify_store(path, expected_fingerprint, *, bundle=None, derived=None):
     """Reopen read-only and reconcile every stored label, property, endpoint and edge."""
     hashes = []
     node_labels, relationships = Counter(), Counter()
@@ -135,6 +148,11 @@ def verify_store(path, expected_fingerprint, *, bundle=None):
     node_trace = {}
     negatives = correct = 0
     remaining = Counter(source_relationships(bundle)) if bundle is not None else None
+    if derived is not None and remaining is not None:
+        remaining.update(
+            (row['src'], relation, row['dst'], row['props'].get('ordinal'))
+            for (_, relation, _), rows in derived.relationships.items() for row in rows
+        )
     with relate.connect(str(path), read_only=True) as db:
         for row in db.execute('MATCH (n) RETURN labels(n) AS labels, properties(n) AS props'):
             labels, props = row['labels'], row['props']
@@ -155,7 +173,7 @@ def verify_store(path, expected_fingerprint, *, bundle=None):
             hashes.append(_record_hash(['edge', src, rel, dst, props]))
             relationships[rel] += 1
             if remaining is not None:
-                detail = props.get('ordinal') if rel == 'HAS_TURN' else None
+                detail = props.get('ordinal') if rel in ('HAS_TURN', 'STEP') else None
                 if rel == 'ATTR':
                     weight = props.get('weight')
                     detail = weight.hex() if isinstance(weight, float) else None
@@ -217,13 +235,19 @@ def verify_source_counts(bundle, counts):
         counts['nodes'][label] = actual
 
 
-def build_recipe(schema, engine, profile):
+def build_recipe(schema, engine, profile, max_hops=None):
     graph_sources = {
         Path(__file__): LOADED_SOURCE_SHA256,
         Path(contract.__file__): contract.LOADED_SOURCE_SHA256,
         Path(projection.__file__): projection.LOADED_SOURCE_SHA256,
         Path(release.__file__): release.LOADED_SOURCE_SHA256,
     }
+    if max_hops is not None:
+        graph_sources.update({
+            Path(paths.__file__): paths.LOADED_SOURCE_SHA256,
+            Path(path_publication.__file__): path_publication.LOADED_SOURCE_SHA256,
+            paths.FRONTIER: digest(paths.FRONTIER_QUERY.encode()),
+        })
     contract_file = contract.PRODUCER_SOURCE_FILE
     contract_hash = contract.PRODUCER_SOURCE_SHA256
     for path, loaded in graph_sources.items():
@@ -236,7 +260,7 @@ def build_recipe(schema, engine, profile):
     producer_root = contract_file.parent.parent
     lock = producer_root / 'uv.lock'
     dataset_schema = producer_root / 'contracts/dataset-v1.schema.json'
-    return dict(engine_version=engine, python_version=platform.python_version(), profile=profile,
+    recipe = dict(engine_version=engine, python_version=platform.python_version(), profile=profile,
                 schema_sha256=digest(schema), normalization_scope='retained_export_v1',
                 algorithm_version='db1_projection_v1', planned_max_hops=6,
                 producer_handoff_revision='60fe37b' if contract_hash == contract.REVIEWED_PRODUCER_SHA256 else None,
@@ -244,26 +268,43 @@ def build_recipe(schema, engine, profile):
                 producer_schema_sha256=digest(dataset_schema.read_bytes()) if dataset_schema.is_file() else None,
                 producer_lock_sha256=digest(lock.read_bytes()) if lock.is_file() else None,
                 importer_sources={path.name: loaded for path, loaded in graph_sources.items()})
+    if max_hops is not None:
+        recipe.pop('planned_max_hops')
+        recipe.update(algorithm_version=paths.POLICY, max_hops=max_hops,
+                      frontier_edge_budget=paths.EDGE_BUDGET)
+    return recipe
 
 
-def build_staging(bundle_dir, releases_dir, *, profile='measured', checkpoint=lambda phase: None):
+def build_staging(bundle_dir, releases_dir, *, profile='measured', max_hops=None, checkpoint=lambda phase: None):
     """Return a fresh, verified private staging directory. The builder never promotes it."""
     engine = version('relate-db')
     if engine != '1.2.0':
         raise RuntimeError(f'DB-1 requires relate-db==1.2.0, found {engine}')
+    if max_hops is not None and (type(max_hops) is not int or max_hops not in paths.SUPPORTED_MAX_HOPS):
+        raise ValueError(f'DB-2 max_hops must be one of {paths.SUPPORTED_MAX_HOPS}')
     schema = SCHEMA.read_bytes()
-    recipe = build_recipe(schema, engine, profile)
+    if max_hops is not None:
+        schema += path_publication.DDL.encode()
+    recipe = build_recipe(schema, engine, profile, max_hops)
     bundle_dir = Path(bundle_dir)
     bundle = contract.validate_bundle(bundle_dir / 'dataset-v1.json', bundle_dir / 'SHA256SUMS', profile=profile)
     checkpoint('after_validation')
     with private_stage(releases_dir, bundle) as stage:
         save_sources(stage, bundle)
         graph = project(bundle)
-        expected = source_fingerprint(graph)
         store = stage / 'atlas.rl'
-        write_store(store, graph, schema.decode(), checkpoint)
-        fingerprint, counts, lookup = verify_store(store, expected, bundle=bundle)
+        derive = None if max_hops is None else lambda db: path_publication.project_paths(db, bundle, max_hops)
+        derived = write_store(store, graph, schema.decode(), checkpoint, derive)
+        if derived is not None:
+            for label, rows in derived.nodes.items():
+                graph.nodes[label].extend(rows)
+            for group, rows in derived.relationships.items():
+                graph.relationships[group].extend(rows)
+        expected = source_fingerprint(graph)
+        fingerprint, counts, lookup = verify_store(store, expected, bundle=bundle, derived=derived)
         verify_source_counts(bundle, counts)
+        if derived is not None:
+            path_publication.verify_release_paths(store, bundle, max_hops)
         checkpoint('after_verification')
         manifest = dict(status='verified_staging', build_id=stage.name, dataset_id=bundle.dataset.dataset_id,
                         dataset_sha256=bundle.dataset_sha256, file_hashes=dict(bundle.file_hashes),
@@ -277,11 +318,13 @@ def build_staging(bundle_dir, releases_dir, *, profile='measured', checkpoint=la
 
 
 def main():
-    parser = argparse.ArgumentParser(description='Build a verified private DB-1 measured staging store')
+    parser = argparse.ArgumentParser(description='Build a verified private Relate staging store')
     parser.add_argument('--bundle', type=Path, required=True)
     parser.add_argument('--releases', type=Path, required=True)
+    parser.add_argument('--db2', dest='max_hops', type=int, choices=paths.SUPPORTED_MAX_HOPS, nargs='?',
+                        const=paths.DEFAULT_MAX_HOPS, help='materialize DB-2 paths with the selected hop limit')
     args = parser.parse_args()
-    print(build_staging(args.bundle, args.releases))
+    print(build_staging(args.bundle, args.releases, max_hops=args.max_hops))
 
 
 if __name__ == '__main__':
