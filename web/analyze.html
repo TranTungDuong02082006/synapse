@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Analyze · Synapse</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/studio.css">
+  <script src="/analyze.js" defer></script>
+</head>
+<body>
+  <header class="studio-header"><a class="wordmark" href="/">Synapse<span aria-hidden="true">.</span></a><nav><a href="/timeline.html">Update Timeline</a><button id="example" type="button">Try an example</button></nav></header>
+  <main class="studio">
+    <div class="studio-heading"><h1>Analyze a conversation</h1><p id="worker" role="status">Checking live worker…</p></div>
+    <div class="studio-grid">
+      <section class="composer" aria-labelledby="composer-title">
+        <h2 id="composer-title">Conversation</h2>
+        <form id="compose">
+          <div id="messages"></div>
+          <button type="button" id="add-turn">Add exchange</button>
+          <label for="mode">Answer source</label>
+          <select id="mode"><option value="generate">Generate with Gemma</option><option value="provided">Use an existing answer</option></select>
+          <label id="provided-field" for="provided" hidden>Existing answer<textarea id="provided" rows="3" maxlength="4000"></textarea></label>
+          <button class="primary" id="prepare" type="submit" disabled>Prepare answer <span aria-hidden="true">↗</span></button>
+        </form>
+        <p id="progress" role="status" aria-live="polite"></p>
+        <section id="targets" hidden aria-labelledby="targets-title">
+          <h2 id="targets-title">Answer</h2>
+          <p id="answer"></p>
+          <label for="token">Target token</label>
+          <select id="token"></select>
+          <button id="trace" class="primary" type="button">Analyze token <span aria-hidden="true">↗</span></button>
+        </section>
+      </section>
+      <section class="observation" aria-labelledby="graph-title">
+        <div class="graph-heading"><h2 id="graph-title">Attribution graph</h2><span id="target-label"></span></div>
+        <div id="graph-empty">Choose an answer token to reveal its connections.</div>
+        <div id="result" hidden>
+          <div id="turn-picks" class="turn-picks" aria-label="Source turns"></div>
+          <div class="graph-tools"><button id="zoom-in" type="button" aria-label="Zoom in">+</button><button id="zoom-out" type="button" aria-label="Zoom out">−</button><button id="reset-view" type="button">Fit</button></div>
+          <div id="graph-view" class="graph-view"><canvas id="connections" aria-hidden="true"></canvas><div id="vertices"></div></div>
+          <p id="metrics" class="subtle"></p>
+          <p id="comparison" class="subtle" hidden></p>
+          <ul id="edge-picks" class="edge-picks" aria-label="Attribution edges"></ul>
+          <section class="explanation" aria-labelledby="explanation-title">
+            <h3 id="explanation-title">Explanation</h3>
+            <p id="selected-evidence"></p>
+            <p id="explanation" role="status" aria-live="polite"></p>
+            <div id="citations" class="citations"></div>
+            <button id="explain" type="button" hidden>Explain with Gemma</button>
+          </section>
+        </div>
+      </section>
+    </div>
+  </main>
+</body>
+</html>
