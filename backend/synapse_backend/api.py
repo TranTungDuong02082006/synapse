@@ -11,6 +11,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
+from .analysis import install_analysis_routes
 from .contracts import CaseDetail, CaseSummary, Health
 
 LOGGER = logging.getLogger(__name__)
@@ -51,7 +52,7 @@ def validate_id(value: str) -> None:
 
 
 def create_app(
-    open_store: OpenStore = open_relate_store, expected_dataset_id: str | None = None
+    open_store: OpenStore = open_relate_store, expected_dataset_id: str | None = None, *, analysis_worker=None
 ) -> FastAPI:
     app = FastAPI(title="Synapse API", version="1")
 
@@ -101,6 +102,7 @@ def create_app(
             raise ApiError(404, "case_or_feature_not_found", "The case or feature does not exist.")
         return result
 
+    install_analysis_routes(app, analysis_worker)
     web = Path(__file__).resolve().parents[2] / "web"
     if web.is_dir():
         app.mount("/", StaticFiles(directory=web, html=True), name="timeline")

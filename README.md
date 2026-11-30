@@ -25,6 +25,22 @@ From the repository root, run `make demo` with `uv` and Relate CLI v1.2.0, then 
 
 With the demo running, verify the release API with `python3 ops/smoke/smoke.py --base http://127.0.0.1:8000 --release`. [Kaggle source run](https://www.kaggle.com/code/mingphm/synapse-update-delay-expanded)
 
+## Live Analyze
+
+The homepage leads into the Analyze workspace. Use **Try an example** to explore a recorded trace, or **Update Timeline** for the eight-case Relate demo. Both work on CPU.
+
+For live tracing on your GPU host, use one Uvicorn worker and the environment below on that same host. Use a local **Gemma 3 1B IT Transformers** checkpoint and its matching Gemma Scope 2 transcoder. Live sessions keep conversation text in the server process for up to 30 minutes of access. Run on a private endpoint until you add authentication and a workload limit appropriate for your deployment.
+
+```sh
+uv sync --locked --project backend
+uv pip install --python backend/.venv/bin/python -r backend/requirements-ai.txt
+export SYNAPSE_LIVE_MODEL_DIR=/path/to/gemma-3-1b-it
+export SYNAPSE_LIVE_TRANSCODER=mwhanna/gemma-scope-2-1b-it/transcoder_all/width_16k_l0_small
+UV_NO_SYNC=1 make demo
+```
+
+Prepare a generated or pasted answer, pick one token and trace it. A pasted answer is scored using its earlier supplied tokens as context. The graph shows retained feature-bearing paths to the selected token. Gemma generates an explanation from the selected evidence, and the workspace links back to the evidence provided to it. Live analysis does not run knockout interventions. VRAM requirements and latency for this interactive worker still need a GPU smoke test.
+
 ## Interface and design system
 
 The Timeline and component catalogue share a lightweight, English design system

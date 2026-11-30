@@ -28,7 +28,14 @@ def test_measured_pilot_serves_timeline_and_path(tmp_path, monkeypatch):
     monkeypatch.setenv("SYNAPSE_DATASET_ID", "synapse-update-pilot")
 
     with TestClient(create_app()) as api:
-        assert "Update Timeline" in api.get("/").text
+        intro = api.get("/").text
+        assert "Update Timeline" in intro
+        assert 'type="module" src="/intro.js"' in intro
+        assert 'href="/analyze.html"' in intro
+        assert 'href="/analyze.html?example=1"' in intro
+        assert '<iframe id="workspace-preview" src="/analyze.html"' in intro
+        assert api.get("/intro.js").status_code == 200
+        assert api.get("/intro-scene.js").status_code == 200
         assert api.get("/app.js").status_code == 200
         assert api.get("/healthz").json()["dataset_id"] == "synapse-update-pilot"
         assert api.get("/api/v1/cases").json()[0]["case_id"] == "update-0"
