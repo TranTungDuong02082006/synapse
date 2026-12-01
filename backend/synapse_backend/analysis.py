@@ -4,11 +4,13 @@ import os
 import threading
 import time
 from dataclasses import dataclass
-from typing import Literal
+from typing import Annotated, Literal
 from uuid import uuid4
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Query
 from pydantic import BaseModel, Field, model_validator
+
+from .circuit import CircuitDensity, edge_evidence, expand_circuit
 
 
 class Message(BaseModel):
@@ -38,6 +40,13 @@ class Target(BaseModel):
 
 class Selection(BaseModel):
     evidence_id: str | None = Field(default=None, max_length=100)
+    edge_ids: list[Annotated[str, Field(max_length=100)]] = Field(default_factory=list, max_length=8)
+
+    @model_validator(mode="after")
+    def validate_selection(self):
+        if self.edge_ids and (self.evidence_id is not None or len(set(self.edge_ids)) != len(self.edge_ids)):
+            raise ValueError("Select one item or a set of distinct circuit edges.")
+        return self
 
 
 @dataclass
@@ -45,6 +54,8 @@ class Session:
     prepared: object
     expires: float
     trace: dict | None = None
+    circuit_data: bytes | None = None
+    focused_circuit: dict | None = None
 
 
 def install_analysis_routes(app: FastAPI, worker=None):
@@ -93,16 +104,37 @@ def install_analysis_routes(app: FastAPI, worker=None):
 
     def trace(key, index):
         session = session_for(key)
-        session.trace = worker.trace(session.prepared, index)
+        result = worker.trace(session.prepared, index)
+        session.circuit_data = result.pop("_circuit_data", None)
+        session.focused_circuit = None
+        session.trace = result
         return session.trace
 
+    def neighborhood(key, focus, density):
+        session = session_for(key)
+        if session.circuit_data is None:
+            raise HTTPException(409, "Trace an answer token before opening a neighborhood.")
+        result = expand_circuit(session.circuit_data, focus, density)
+        if result is None:
+            raise HTTPException(404, "That node is unavailable for the current trace.")
+        session.focused_circuit = result
+        return result
+
     def explain(key, selection):
-        result = session_for(key).trace
+        session = session_for(key)
+        result = session.trace
         if result is None:
             raise HTTPException(409, "Trace an answer token before asking for an explanation.")
         evidence = result["evidence"]
-        if selection is not None:
-            evidence = [item for item in evidence if item["id"] == selection]
+        if selection.edge_ids:
+            edges = {item["id"]: (circuit, item)
+                     for circuit in (result.get("circuit"), session.focused_circuit) if circuit
+                     for item in circuit["edges"]}
+            if any(edge_id not in edges for edge_id in selection.edge_ids):
+                raise HTTPException(404, "An edge is unavailable for the current trace.")
+            evidence = [edge_evidence(*edges[edge_id]) for edge_id in selection.edge_ids]
+        elif selection.evidence_id is not None:
+            evidence = [item for item in evidence if item["id"] == selection.evidence_id]
             if not evidence:
                 raise HTTPException(404, "That evidence is unavailable for the current trace.")
         else:
@@ -123,4 +155,10 @@ def install_analysis_routes(app: FastAPI, worker=None):
 
     @app.post("/api/v1/analysis/{key}/explain")
     def run_explanation(key: str, selection: Selection):
-        return perform(explain, key, selection.evidence_id)
+        return perform(explain, key, selection)
+
+    @app.get("/api/v1/analysis/{key}/circuit")
+    def run_neighborhood(key: str,
+                         focus: Annotated[str | None, Query(pattern=r"^[A-Za-z0-9_-]{1,128}$")] = None,
+                         density: CircuitDensity = "standard"):
+        return perform(neighborhood, key, focus, density)

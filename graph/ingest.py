@@ -13,8 +13,8 @@ from synapse_backend.verify_artifact import verify_artifact
 from .relate import literal, query, run
 
 
-def strongest_path(case, fact, depth=8):
-    """Select the strongest feature-bearing walk within the hop budget."""
+def strongest_path(case, fact, depth=8, *, exclude_path=()):
+    """Select the strongest feature-bearing walk other than the excluded path."""
     incoming = defaultdict(float)
     outgoing = defaultdict(list)
     nodes = {node.node_id: node for node in case.nodes}
@@ -23,25 +23,30 @@ def strongest_path(case, fact, depth=8):
         if edge.weight:
             outgoing[edge.source_id].append(edge)
     states = {
-        (node.node_id, False): (1.0, ((node.node_id, 0.0),))
+        (node.node_id, False, not exclude_path or node.node_id != exclude_path[0]):
+        (1.0, ((node.node_id, 0.0),))
         for node in case.nodes
         if node.kind == "embedding" and node.position is not None
         and fact.span.start <= node.position < fact.span.end
     }
     best = (0.0, ())
-    for _ in range(depth):
+    for hop in range(1, depth + 1):
+        excluded_node = exclude_path[hop] if hop < len(exclude_path) else None
         following = {}
-        for (source, seen_feature), (score, steps) in states.items():
+        for (source, seen_feature, differs), (score, steps) in states.items():
             for edge in outgoing[source]:
                 target = edge.target_id
-                key = target, seen_feature or nodes[target].kind == "feature"
+                key = target, seen_feature or nodes[target].kind == "feature", differs or target != excluded_node
                 strength = score * abs(edge.weight) / incoming[target]
                 if key not in following or strength > following[key][0]:
                     following[key] = strength, (*steps, (target, edge.weight))
         states = following
-        candidate = states.get((case.logit_node_id, True))
-        if candidate is not None and candidate[0] > best[0]:
-            best = candidate
+        for differs in (True, False):
+            if not differs and hop + 1 == len(exclude_path):
+                continue
+            candidate = states.get((case.logit_node_id, True, differs))
+            if candidate is not None and candidate[0] > best[0]:
+                best = candidate
     return best[1]
 
 

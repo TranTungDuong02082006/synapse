@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en" data-type="software">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="page-type" content="software">
+  <meta name="site-kind" content="software">
+  <title>Test a correction · Synapse</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/studio.css">
+  <script type="module" src="/correction.js"></script>
+</head>
+<body>
+  <header class="studio-header">
+    <a class="wordmark" href="/">Synapse<span aria-hidden="true">.</span></a>
+    <nav><a href="/analyze.html">Analyze</a><a href="/timeline.html">Update Timeline</a></nav>
+  </header>
+  <main class="studio correction">
+    <div class="studio-heading">
+      <h1>Test a correction</h1>
+      <p>Change a fact in a conversation and see whether the reply follows the update.</p>
+    </div>
+    <form id="correction-form">
+      <div class="studio-grid correction-grid">
+        <section class="composer" aria-labelledby="setup-title">
+          <h2 id="setup-title">Set up your case</h2>
+          <label for="fact">Fact to update</label>
+          <input id="fact" type="text" maxlength="100" placeholder="Delivery date" required>
+          <div class="correction-values">
+            <div><label for="original">Original value</label><input id="original" maxlength="100" placeholder="Tuesday" required></div>
+            <div><label for="revised">Updated value</label><input id="revised" maxlength="100" placeholder="Friday" required></div>
+          </div>
+          <label for="question">Question to ask both times</label>
+          <input id="question" maxlength="400" placeholder="What is the delivery date?" required>
+          <label for="correction-message">Correction message <span class="subtle">Optional</span></label>
+          <textarea id="correction-message" rows="2" maxlength="600" placeholder="Use the default correction or write your own."></textarea>
+        </section>
+        <section class="observation" aria-labelledby="replies-title">
+          <h2 id="replies-title">Collect the replies</h2>
+          <p class="subtle" id="correction-worker">Copy the messages and paste replies from your assistant.</p>
+          <div class="correction-reply">
+            <label for="before-reply">Before the correction</label>
+            <div class="correction-controls">
+              <button type="button" data-copy="before">Copy first prompt</button>
+              <button type="button" data-run="before" hidden>Ask Gemma</button>
+            </div>
+            <textarea id="before-reply" rows="3" maxlength="4000" required></textarea>
+          </div>
+          <div class="correction-reply">
+            <label for="after-reply">After the correction</label>
+            <div class="correction-controls">
+              <button type="button" data-copy="after">Copy correction</button>
+              <button type="button" data-run="after" hidden>Ask Gemma</button>
+            </div>
+            <textarea id="after-reply" rows="3" maxlength="4000" required></textarea>
+          </div>
+          <details id="message-preview" hidden><summary>Messages to copy</summary><textarea id="messages-to-copy" readonly rows="4" aria-label="Messages to copy"></textarea></details>
+          <div class="correction-controls"><button class="primary" id="compare-replies" type="submit">Compare replies <span aria-hidden="true">↗</span></button></div>
+          <p class="subtle" id="correction-progress" role="status" aria-live="polite"></p>
+        </section>
+      </div>
+    </form>
+    <section class="correction-result" id="correction-result" aria-labelledby="result-title" hidden>
+      <div class="graph-heading">
+        <h2 id="result-title" tabindex="-1"></h2>
+        <span class="subtle">Literal text check</span>
+      </div>
+      <p id="next-step"></p>
+      <div id="reply-evidence" class="correction-values"></div>
+      <div class="correction-controls">
+        <button type="button" id="save-result">Download test report</button>
+        <button type="button" id="open-in-analyze">Open revised reply in Analyze</button>
+      </div>
+    </section>
+  </main>
+</body>
+</html>
