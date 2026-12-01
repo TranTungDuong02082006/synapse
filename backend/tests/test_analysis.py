@@ -1,8 +1,11 @@
 from fastapi.testclient import TestClient
+import pytest
 
 from synapse_backend.api import create_app
+from synapse_backend.circuit import pack_circuit, select_circuit
 from synapse_backend.contracts import Edge, Node
-from synapse_backend.live_worker import project_paths, render_context
+from synapse_backend.live_worker import LiveWorker, explanation_evidence, project_paths, render_context
+from synapse_backend.trace_text import align_tokens, node_context
 
 
 class ExampleWorker:
@@ -22,7 +25,58 @@ class ExampleWorker:
         return trace["target"] + ": " + evidence[0]["detail"]
 
 
+class CircuitWorker(ExampleWorker):
+    def trace(self, prepared, index):
+        result = super().trace(prepared, index)
+        nodes = [Node(node_id="old", kind="embedding", position=0, token_id=1),
+                 Node(node_id="new", kind="embedding", position=1, token_id=2),
+                 Node(node_id="feature", kind="feature", position=1, layer=1, feature_index=19),
+                 Node(node_id="out", kind="logit", position=1, token_id=3)]
+        edges = [Edge(source_id=source, target_id=target, weight=weight)
+                 for source, target, weight in (("old", "feature", -2), ("new", "feature", 3), ("feature", "out", 1))]
+        turns = [{"span": {"start": 0, "end": 1}, "content": "Monday"},
+                 {"span": {"start": 1, "end": 2}, "content": "Friday"}]
+        spans = {0: (0, 0, 6), 1: (1, 0, 6)}
+
+        def label(node):
+            return node.node_id
+
+        def describe(node):
+            return node_context(node, turns, spans, prepared)
+
+        result["circuit"] = select_circuit(nodes, edges, "out", turns, label, describe=describe)
+        result["_circuit_data"] = pack_circuit(nodes, edges, "out", turns, label, describe)
+        return result
+
+    def explain(self, trace, evidence):
+        return f'{evidence[0]["target"]["id"]}: {", ".join(str(item["weight"]) for item in evidence)}'
+
+
 CONTEXT = [{"role": "user", "content": "Delivery moved to Friday."}]
+
+
+def test_branch_explanation_is_bound_to_the_current_trace():
+    with TestClient(create_app(analysis_worker=CircuitWorker())) as api:
+        prepared = api.post("/api/v1/analysis", json={"messages": CONTEXT}).json()
+        base = "/api/v1/analysis/" + prepared["analysis_id"]
+        trace = api.post(base + "/trace", json={"index": 0}).json()
+        assert "_circuit_data" not in trace
+        circuit = trace["circuit"]
+        assert circuit["junction_id"] == "feature"
+        branch = [edge["id"] for edge in circuit["edges"] if edge["target_id"] == "feature"]
+        assert len(branch) == 2
+        assert api.post(base + "/explain", json={"edge_ids": branch}).json() == {
+            "text": "feature: 3.0, -2.0", "citations": branch,
+        }
+        assert api.post(base + "/explain", json={"edge_ids": [branch[0], "missing"]}).status_code == 404
+        assert api.post(base + "/explain", json={"edge_ids": [branch[0], branch[0]]}).status_code == 422
+        focused = api.get(base + "/circuit", params={"focus": "feature"})
+        assert focused.status_code == 200 and focused.json()["focus_id"] == "feature"
+        assert next(n for n in focused.json()["nodes"] if n["id"] == "feature")["anchor"]["text"] == "Friday"
+        expanded = api.get(base + "/circuit", params={"density": "expanded"})
+        assert expanded.status_code == 200 and expanded.json()["density"] == "expanded"
+        assert expanded.json()["focus_id"] is None
+        assert api.get(base + "/circuit", params={"focus": "missing"}).status_code == 404
 
 
 def test_live_prepare_trace_and_grounded_selection():
@@ -65,6 +119,49 @@ def test_exact_content_alignment_ignores_role_and_repeated_text():
     assert [prompt[a:b] for a, b in spans] == ["user", "user"]
     assert spans[0][0] == len("<start>user\n")
     assert spans[1][0] > spans[0][1]
+
+
+def test_live_explainer_evidence_keeps_chat_text_and_direction_without_internal_numbers():
+    turns = [{"content": "📦 42 Market Street", "span": {"start": 0, "end": 3}}]
+    spans = align_tokens([(3, 5), (5, 8), (8, 22), (22, 23)], [(4, 22)])
+    node = Node(node_id="word", kind="embedding", position=1, token_id=123)
+    source = node_context(node, turns, spans, "Tuesday")
+    assert source["anchor"]["text"] == " 42"
+    assert source["anchor"]["start"] == 1
+    item = {"kind": "edge", "source": {"kind": "embedding", **source},
+            "target": {"kind": "logit", "token_text": " Tuesday", "token_id": 456}, "weight": -5.66}
+    assert explanation_evidence(item) == {
+        "source": {"input_text": "42", "nearby_chat_text": "📦 42 Market Street"},
+        "target": {"reply_text": "Tuesday"}, "local_effect": "subtracts from target score",
+    }
+
+
+def test_live_explainer_sends_grounded_evidence_and_rejects_numbered_labels():
+    class ExplainerTokenizer:
+        all_special_tokens = []
+
+        @staticmethod
+        def apply_chat_template(turns, **_kwargs):
+            return turns[0]["content"]
+
+        @staticmethod
+        def decode(value, **_kwargs):
+            return value
+
+    def generate(prompt, _limit):
+        assert "River Street" in prompt
+        assert "subtracts from target score" in prompt
+        assert "-5.66" not in prompt and "1711" not in prompt
+        return "Feature 1711 lowers the score."
+
+    worker = LiveWorker.__new__(LiveWorker)
+    worker.tokenizer = ExplainerTokenizer()
+    worker.generate = generate
+    with pytest.raises(RuntimeError, match="readable explanation"):
+        worker.explain({"target": "River"}, [{
+            "kind": "edge", "source": {"kind": "feature", "anchor": {"phrase": "River Street"}, "feature_index": 1711},
+            "target": {"kind": "logit", "token_text": "River"}, "weight": -5.66,
+        }])
 
 
 def test_live_projection_preserves_direction_weight_and_turn_evidence():

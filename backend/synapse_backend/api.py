@@ -12,6 +12,7 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from .analysis import install_analysis_routes
+from .circuit import CircuitDensity
 from .contracts import CaseDetail, CaseSummary, Health
 
 LOGGER = logging.getLogger(__name__)
@@ -100,6 +101,18 @@ def create_app(
         result = query(lambda store, _dataset_id: store.related_cases(case_id, feature_id))
         if result is None:
             raise ApiError(404, "case_or_feature_not_found", "The case or feature does not exist.")
+        return result
+
+    @app.get("/api/v1/cases/{case_id}/circuit")
+    def circuit(case_id: str, focus: str | None = None, density: CircuitDensity = "standard"):
+        from graph.circuit_reads import read_circuit
+
+        validate_id(case_id)
+        if focus is not None:
+            validate_id(focus)
+        result = query(lambda store, _dataset_id: read_circuit(store, case_id, focus, density))
+        if result is None:
+            raise ApiError(404, "circuit_not_found", "The case or connected node does not exist.")
         return result
 
     install_analysis_routes(app, analysis_worker)
