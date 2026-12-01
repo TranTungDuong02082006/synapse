@@ -25,6 +25,94 @@ From the repository root, run `make demo` with Python 3.11 or newer and `uv`, th
 
 With the demo running, verify the release API with `python3 ops/smoke/smoke.py --base http://127.0.0.1:8000 --release`. [Kaggle source run](https://www.kaggle.com/code/mingphm/synapse-update-delay-expanded)
 
+## 3D attribution observatory
+
+Analyze opens into a scene-first workspace. The reply token, selected node and
+current flow stay visible; secondary tools open from a compact toolbar:
+
+- **Conversation:** transcript, scenario loading and composing follow-up replies.
+- **Find node:** search readable names and fly directly to the chosen node.
+- **View settings:** circuit/path mode, source turns, 2D/3D, camera angles, label
+  size, expansion, motion and optional contribution weights in the flow strip.
+- **Inspector:** selection explanation, raw identifiers, relationships, graph
+  measurements, legend and reply checking. Open **Browse nodes** here for the
+  complete keyboard-accessible node list.
+
+Only one contextual panel opens at a time. Escape closes that panel before exiting
+immersion and returns focus to its toolbar button. The conversation composer is
+available before a trace exists. Data and API contracts are unchanged.
+
+Open `/analyze.html?example` to explore a recorded circuit inside the attribution
+space. Left-drag to move the camera, right-drag to look around, scroll or pinch
+to zoom, and left-click a node or relationship
+to inspect its evidence. Double-click a node (or use **Focus**) to move closer.
+**Immerse** expands the scene; Escape returns to the workspace. Turn filters,
+strongest paths, expanded circuits and neighborhood navigation use the existing
+API and measured graph.
+
+The layout runs from input to answer in causal columns inside a volume. Nodes
+occupy independent height and depth slots grouped by transcript position;
+sparse feature columns also spread through the chamber. **Top view** frames the
+circuit overhead; **End view** looks along the flow axis. **Expansion** scales
+both height and depth. **Enter flow · WASD** moves the camera inside, beside the
+current flow step, ready for free flight. Hover a
+node or edge to preview one continuous input-to-answer route; click to pin that
+exact route. Other connections fade, while **Isolate flow** hides them entirely.
+Node names are fixed 3D cards anchored below their nodes, with readable front and
+back faces. They retain their world position and orientation during camera motion,
+recede with distance, and use depth occlusion instead of moving around the screen.
+Cards support the same hover and click actions as their nodes. **Browse nodes**
+and the pinned flow strip provide keyboard access and readable names at any zoom.
+Cards start at 150% size; **Name size** adjusts them from 100% to 240% without
+turning them toward the camera. For distant navigation, **Find node** searches
+names, feature IDs, layers and token context in the current graph and flies to
+the chosen result. Point near a distant node to read its name, layer, turn and
+identity in the fixed navigator panel; **Go to node** brings it close. Nodes
+outside the current turn filter are marked unavailable in the finder.
+**Show all connections** restores the full circuit. Numbered nodes and the pinned
+flow strip make the order explicit, and each edge button shows its original signed
+weight. **Frame path** fits the whole route; **Previous / Next** moves between its
+nodes; **Travel path** visits them automatically. Stepping through a shared node
+keeps the chosen branch. A directional pulse runs along the active route.
+
+These are representative routes through the current selection, not additional
+published evidence or a claim that other routes are irrelevant. Route selection
+prefers higher normalized absolute incoming contributions within the displayed
+graph, retaining signs and excluding filtered edges. If no complete route exists,
+the interface says so instead of joining disconnected nodes.
+
+The chamber uses locally bundled Three.js 0.181.2 with bloom, atmospheric shaders,
+and directional particles. No npm install, CDN access or frontend build is needed.
+The lattice is scenery; only measured nodes and edges are selectable. Spatial
+distance and particle speed do not encode attribution strength. Solid cyan edges
+are positive; dashed coral edges are negative. Actual signed weights remain in
+relationship details.
+
+Use **Browse nodes** for keyboard selection and route previews. Click the canvas
+or choose **Enter flow · WASD** to explore from inside the chamber:
+
+- **W/A/S/D:** forward, left, back, right; **Q/E:** down/up; **Shift:** faster.
+  Flight covers 36 scene units/second, or 108 with Shift. Focus transitions take
+  300 milliseconds.
+- **Left-drag:** move sideways/up/down relative to the camera; hold Shift for
+  faster dragging. A simple left-click selects a node or card.
+- **Right-drag:** look around from the current position in either camera mode.
+  Right clicks do not select nodes or open the browser context menu.
+- **Arrow keys:** look around when flying; orbit in the overview.
+  **Orbit mode** returns to overview controls; touch gestures still orbit/pinch.
+- **F:** focus the selected node; **P:** frame the pinned path; **[ / ]:** previous
+  or next path step; **Home:** restore the overview; **+/−:** zoom.
+- **Escape:** stop travel, leave flight, and exit immersion when open.
+
+**Pause flow** stops animation and automatic travel; reduced-motion preferences
+start the scene paused while preserving manual movement and stepping. Movement
+keys are cleared when the canvas loses focus. A **2D map** is always
+available and activates automatically when WebGL is unavailable or lost. Rendering
+pauses offscreen and in background tabs; pixel density is capped for GPU cost.
+
+Frontend checks: `node --test --test-isolation=none web/tests/*.test.mjs`.
+The Three.js version, provenance and MIT license are in `web/vendor/three/`.
+
 ## Live Analyze
 
 The homepage leads into the Analyze workspace. Use **Try an example** to explore a recorded trace, or **Update Timeline** for the eight-case Relate demo. Both work on CPU.

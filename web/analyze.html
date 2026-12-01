@@ -6,13 +6,18 @@
   <title>Analyze · Synapse</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="/studio.css">
+  <link rel="stylesheet" href="/attribution-space.css">
+  <link rel="stylesheet" href="/workspace-shell.css">
+  <script type="importmap">{"imports":{"three":"/vendor/three/build/three.module.min.js","three/addons/":"/vendor/three/examples/jsm/"}}</script>
   <script type="module" src="/analyze.js"></script>
+  <script type="module" src="/tesseract-logo.mjs"></script>
 </head>
-<body>
-  <header class="studio-header"><a class="wordmark" href="/">Synapse<span aria-hidden="true">.</span></a><nav><a href="/timeline.html">Update Timeline</a><button id="example" type="button">Try an example</button></nav></header>
+<body class="space-page">
+  <a class="space-skip" href="#graph-title">Skip to attribution space</a>
+  <header class="studio-header"><a class="wordmark" href="/" aria-label="Synapse home"><svg class="tesseract-logo" data-tesseract-logo viewBox="0 0 48 48" fill="none" aria-hidden="true" focusable="false"><path d="m24 5 16 9v20l-16 9-16-9V14Zm0 0v38M8 14l16 10 16-10M8 34l16-10 16 10" stroke="currentColor" stroke-width="1.4"/></svg>Synapse<span aria-hidden="true">.</span></a><nav><a href="/timeline.html">Update Timeline</a><button id="example" type="button">Explore recorded trace <span aria-hidden="true">↗</span></button></nav></header>
   <main class="studio">
     <div class="studio-heading">
-      <h1>Analyze a conversation</h1>
+      <div><h1>Inside the answer.</h1><p class="space-intro">Explore the connections behind a reply.</p></div>
       <div class="studio-actions"><p id="worker" role="status">Checking live worker…</p><a class="primary" href="/correction.html">Test a correction <span aria-hidden="true">↗</span></a></div>
     </div>
     <div class="studio-grid">
@@ -50,7 +55,7 @@
           <p id="reply-check-status" class="subtle" role="status">Add two phrases to check which one appears in the assistant’s reply.</p>
           <blockquote id="reply-check-text" class="reply-evidence" hidden></blockquote>
         </section>
-        <div class="graph-heading"><h2 id="graph-title">Attribution graph</h2><span id="target-label"></span></div>
+        <div class="graph-heading"><h2 id="graph-title" tabindex="-1">Attribution space <span class="space-badge">3D</span></h2><span id="target-label"></span></div>
         <section id="targets" hidden aria-label="Choose a token to trace">
           <label for="token">Reply token</label>
           <select id="token"></select>
@@ -71,10 +76,49 @@
               <button id="expand-node" type="button" hidden>Open neighborhood</button>
               <button id="reset-circuit" type="button" hidden>Back to overview</button>
             </div>
-            <div class="graph-tools"><button id="zoom-in" type="button" aria-label="Zoom in">+</button><button id="zoom-out" type="button" aria-label="Zoom out">−</button><button id="reset-view" type="button">Fit</button><button id="wide-graph" type="button" aria-pressed="false">Wider canvas</button></div>
+            <div class="graph-tools"><button id="zoom-in" type="button" aria-label="Zoom in">+</button><button id="zoom-out" type="button" aria-label="Zoom out">−</button><button id="reset-view" type="button">Reset view</button><button id="wide-graph" type="button" aria-pressed="false">Wider canvas</button></div>
           </div>
+          <div class="space-shell" id="space-shell">
+            <div class="space-hud">
+              <span class="space-location"><i aria-hidden="true"></i><span id="space-count">Attribution space</span></span>
+              <div class="space-switch" role="group" aria-label="Graph dimensions"><button id="view-3d" type="button" aria-pressed="true">3D space</button><button id="view-2d" type="button" aria-pressed="false">2D map</button></div>
+            </div>
+            <div id="graph-view" class="graph-view"><canvas id="connections" aria-hidden="true"></canvas><div id="vertices"></div>
+              <aside id="node-readout" class="node-readout" aria-label="Node navigator" hidden><span id="node-readout-label">Selected node</span><strong id="node-readout-name"></strong><p id="node-readout-detail"></p><button id="go-to-node" type="button">Go to node <span aria-hidden="true">↗</span></button></aside>
+            </div>
+            <div class="flow-tools" id="flow-tools" role="group" aria-label="Path visibility">
+              <button id="isolate-flow" type="button" aria-pressed="false">Isolate flow</button>
+              <button id="flow-context" type="button" aria-pressed="false">Show all connections</button>
+              <button id="find-node" type="button" aria-expanded="false" aria-controls="node-finder">Find node</button>
+              <span id="flow-preview" role="status" aria-live="polite"></span>
+            </div>
+            <section id="node-finder" class="node-finder" aria-labelledby="node-finder-title" hidden>
+              <div class="node-finder-heading"><h3 id="node-finder-title">Find a node</h3><button id="close-node-finder" type="button" aria-label="Close node finder">×</button></div>
+              <label for="node-search">Name, feature ID, layer or token<input id="node-search" type="search" placeholder="e.g. 6769, blue, layer 3" autocomplete="off"></label>
+              <p id="node-search-status" role="status" aria-live="polite"></p><div id="node-search-results" class="node-search-results"></div>
+            </section>
+            <div class="space-bottom">
+              <div class="space-controls" id="spatial-controls">
+                <button id="focus-node" type="button" title="Move closer to the selected node (F)" disabled>◎ Focus node</button>
+                <button id="space-motion" type="button" aria-pressed="true">Pause flow</button>
+                <button id="fly-space" type="button" aria-pressed="false" title="Enter the volume near the current flow step, then use WASD to move">Enter flow · WASD</button>
+                <button id="top-view" type="button" title="View the full spread from above">Top view</button>
+                <button id="cross-view" type="button" title="Look through the volume along the flow axis">End view</button>
+                <label class="card-size-control" for="card-size">Name size<input id="card-size" type="range" min="100" max="240" value="150" step="10"></label>
+                <label class="depth-control" for="space-depth">Expansion<input id="space-depth" type="range" min="40" max="240" value="100" step="10"></label>
+              </div>
+              <button id="immerse" type="button" aria-pressed="false">⛶ Immerse</button>
+            </div>
+            <section class="flow-reader" id="flow-reader" aria-label="Pinned attribution flow">
+              <div class="flow-reader-heading"><div><strong id="flow-title">Follow one flow</strong><p id="flow-summary">Select a node to trace a connected route to the answer.</p></div><div class="flow-actions"><button id="focus-path" type="button">Frame path</button><button id="follow-path" type="button" aria-pressed="false">Travel path</button></div></div>
+              <ol id="flow-steps" class="flow-steps" aria-label="Ordered nodes and signed edge weights"></ol>
+              <div class="flow-reader-footer"><div class="flow-step-controls"><button id="flow-prev" type="button" aria-label="Previous node in path">← Previous</button><span id="flow-position" role="status" aria-live="polite"></span><button id="flow-next" type="button" aria-label="Next node in path">Next →</button></div><details class="flight-help"><summary>Keyboard controls</summary><p>Left-drag to move; right-drag to look. Click the canvas for keyboard control. <kbd>W A S D</kbd> move · <kbd>Q / E</kbd> down / up · <kbd>Shift</kbd> faster · <kbd>↑ ↓ ← →</kbd> look · <kbd>F</kbd> focus node · <kbd>P</kbd> frame path · <kbd>[ / ]</kbd> previous / next · <kbd>Home</kbd> reset · <kbd>Esc</kbd> exit immersion.</p></details></div>
+            </section>
+          </div>
+          <div class="space-caption"><p id="space-help">Left-drag to move · Right-drag to look · Click to pin</p><span>Left to right: input → answer. Spacing is not a measurement.</span></div>
+          <p id="space-status" class="subtle" role="status" aria-live="polite"></p>
+          <div class="space-legend" aria-label="Graph legend"><span><i class="legend-input"></i>Input token</span><span><i class="legend-feature"></i>Internal feature</span><span><i class="legend-error"></i>Unexplained signal</span><span><i class="legend-answer"></i>Answer</span><span class="legend-edge">— Positive</span><span class="legend-negative">┄ Negative</span></div>
           <p id="circuit-stats" class="subtle" hidden></p>
-          <div id="graph-view" class="graph-view"><canvas id="connections" aria-hidden="true"></canvas><div id="vertices"></div></div>
           <p id="comparison" class="subtle" hidden></p>
           <section class="explanation" aria-labelledby="explanation-title">
             <h3 id="explanation-title">Explanation</h3>
@@ -90,6 +134,7 @@
               <p id="metrics" class="subtle"></p>
             </details>
           </section>
+          <details id="node-index" class="relationships"><summary>Browse nodes <span id="node-count"></span></summary><p class="subtle">Select any node here, including nodes outside the current camera view.</p><div id="node-picks" class="node-picks"></div></details>
           <details id="relationships" class="relationships">
             <summary>Relationships</summary>
             <ul id="edge-picks" class="edge-picks" aria-label="Attribution edges"></ul>
@@ -98,5 +143,6 @@
       </section>
     </div>
   </main>
+  <footer class="space-footer"><span>Synapse / Attribution observatory</span><span>Attribution suggests a mechanism. Experiments test it.</span></footer>
 </body>
 </html>

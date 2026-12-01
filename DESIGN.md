@@ -1,5 +1,43 @@
 # Synapse design system
 
+The Analyze workspace now has an intentionally separate **Attribution observatory**
+direction in `web/attribution-space.css`: abyss `#05090e`, instrument `#101820`,
+mist `#e9edf0`, input amber `#f5bc79`, feature cyan `#87dce5`, and unexplained-signal
+violet `#c6a0db`. Local Segoe UI carries controls and text; the scene is the focal
+point. `web/workspace-shell.mjs` organizes Analyze as a scene-first workspace;
+`web/workspace-shell.css` owns its compact shell and contextual panels. The graph
+uses the full content width. The answer token, selected-node navigator and pinned
+flow remain visible. Transcript/composer, view settings and evidence live behind
+Conversation, View settings and Inspector; only one panel opens at a time.
+Search stays in the main toolbar. Secondary measurements, legend, keyboard guide
+and signed flow weights use progressive disclosure. Original controls are moved,
+not copied, keeping one source of state and preserving existing graph behavior.
+Quiet blue-gray surfaces and one pale-cyan action distinguish controls from the
+scene. Panel entry has a short eased transition; reduced motion disables it.
+Independent height/depth slots fill a volume along the causal axis. Transcript
+position groups context, while sparse internal ranks also receive distinct slots
+instead of collapsing onto a central spine. Top and End views expose its spatial
+extent; Expansion scales both transverse axes. Enter flow places the camera
+inside beside the current step for keyboard exploration. A pinned
+node's name stays on a fixed two-sided card in world space; cards never billboard
+or run screen-space collision placement. Perspective and depth occlusion reveal
+their relationship to the nodes as the camera moves. Name size is an explicit
+world-space adjustment. A fixed navigator readout and searchable Find node panel
+provide readable names at any camera distance and direct camera travel; these
+panels stay in fixed screen locations rather than following individual nodes.
+A 14-pixel pointing margin makes distant nodes easier to identify. A pinned
+route leads the hierarchy: numbered nodes, signed edge weights, a directional
+pulse, and a step strip. Hover previews do not replace the pinned route until
+selection; isolation hides context without deleting data. The chamber, bloom and
+unrelated edges stay subdued. Camera flight is explicit keyboard interaction,
+and automatic route travel has a stop control and respects reduced motion.
+The user-requested Interstellar/tesseract treatment supersedes the quiet/no-motion
+guidance below for this workspace only. The Timeline and catalogue retain the
+original system. Spatial geometry, chamber scaffolding and particle speed are
+presentation, not new scientific evidence; raw identities and signed weights
+remain unchanged. Animation is optional, respects reduced motion, and stops when
+the scene is not visible.
+
 Version 1.0 · English UI · Light, dark and system appearance
 
 ## Purpose and implementation plan

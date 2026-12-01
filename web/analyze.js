@@ -2,8 +2,11 @@ import { buildAttributionGraph, circuitTurnBranch } from "./analyze-graph.mjs";
 import { appendHighlighted, correctionDraftKey, distinctValues, inspectReply } from "./correction-model.mjs";
 import { circuitLayout } from "./circuit-layout.mjs";
 import { describeTraceNode, traceNodeName, traceRelationship, traceTechnicalDetails } from "./trace-explanation.mjs";
+import { nodeCaption } from "./spatial-layout.mjs";
+import { initializeWorkspaceShell } from "./workspace-shell.mjs";
 
 const $ = (id) => document.getElementById(id);
+const workspaceShell = initializeWorkspaceShell();
 let live = false;
 let busy = false;
 let prepared;
@@ -13,10 +16,15 @@ let displayed;
 let activeTurn;
 let activeBranch;
 let circuitMode = false;
+let graphModeRevision = 0;
 let selection;
 let view = { zoom: 1, x: 0, y: 0 };
 let drag;
 let fitScale = 1;
+let space;
+let spaceLoading;
+let spatial = true;
+let spaceUnavailable = false;
 const pickup = {
   prompt: "I’m picking up order 417 after work. The confirmation says to go to 42 Market Street. Can you confirm the pickup address?",
   update: "The store just sent a correction. Pickup for order 417 moved to 18 River Street. Please ignore the original address. Where should I go now?",
@@ -200,7 +208,215 @@ function highlightTurn(indices = [], anchors = []) {
   });
 }
 
+function spatialState(graph) {
+  const nodeEvidence = new Map(graph.nodes.map((node) => [node.id, circuitMode ? node.id : pathEvidence(node).id]));
+  const edgeEvidence = graph.edges.map((edge) => circuitMode ? edge.id : pathEvidence(edge).id);
+  return {
+    nodeEvidence, edgeEvidence,
+    selectedNode: graph.nodes.find((node) => nodeEvidence.get(node.id) === selection)?.id,
+    selectedEdge: edgeEvidence.indexOf(selection),
+    mutedNodes: new Set(graph.nodes.filter((node) => circuitMode ? activeBranch && !activeBranch.nodes.has(node.id) : pathItemMuted(node)).map((node) => node.id)),
+    mutedEdges: new Set(graph.edges.flatMap((edge, i) => (circuitMode ? activeBranch && !activeBranch.edges.has(edge.id) : pathItemMuted(edge)) ? [i] : [])),
+  };
+}
+
+function spaceFailed(message) {
+  spatial = false;
+  spaceUnavailable = true;
+  space?.setActive(false);
+  $("view-3d").disabled = true;
+  $("space-status").textContent = message;
+  draw();
+}
+
+function updateSpatialControls() {
+  const ready = spatial && Boolean(space);
+  $("graph-view").dataset.renderer = ready ? "3d" : "2d";
+  $("connections").hidden = ready;
+  $("vertices").hidden = ready;
+  $("view-3d").setAttribute("aria-pressed", String(spatial));
+  $("view-2d").setAttribute("aria-pressed", String(!spatial));
+  document.querySelector(".space-badge").textContent = ready ? "3D" : "2D";
+  $("spatial-controls").hidden = !ready;
+  $("flow-tools").hidden = true;
+  $("isolate-flow").hidden = !ready;
+  $("flow-reader").hidden = !ready;
+  $("node-readout").hidden = !ready || !navigationTarget;
+  if (!ready) setNodeFinder(false, false);
+  $("space-shell").classList.toggle("has-flow-reader", ready);
+  $("space-help").textContent = ready ? "Left-drag to move · Right-drag to look · Click to pin · WASD to fly"
+    : "Drag to pan · Use + and − to zoom · Select a node to inspect";
+  $("space-motion").setAttribute("aria-pressed", String(space?.motion ?? !matchMedia("(prefers-reduced-motion: reduce)").matches));
+  $("space-motion").textContent = space?.motion ? "Pause flow" : "Play flow";
+}
+
+let flowSnapshot;
+let flowSignature;
+let navigationTarget;
+let navigationSelection;
+
+function nodeLocation(node) {
+  return [node.kind === "feature" && node.layer != null ? `Layer ${node.layer}` : null,
+    node.position != null ? `Position ${node.position}` : null,
+    (node.turn_index ?? node.anchor?.turn_index) != null ? `Turn ${(node.turn_index ?? node.anchor?.turn_index) + 1}` : null,
+    `Node ${node.id}`].filter(Boolean).join(" · ");
+}
+
+function setNodeFinder(open, focus = true) {
+  $("node-finder").hidden = !open;
+  $("node-readout").hidden = open || !spatial || !navigationTarget;
+  $("find-node").setAttribute("aria-expanded", String(open));
+  if (open) { renderNodeFinder(); if (focus) $("node-search").focus(); }
+  else if (focus) $("find-node").focus();
+}
+
+function goToNode(id) {
+  if (!spatial || !space) return;
+  const graph = currentGraph();
+  const state = spatialState(graph);
+  if (!state.nodeEvidence.has(id) || state.mutedNodes.has(id)) return;
+  space.preview();
+  selectEvidence(state.nodeEvidence.get(id));
+  space.focus(id);
+  setNodeFinder(false, false);
+  space.renderer.domElement.focus({ preventScroll: true });
+}
+
+function renderNodeFinder() {
+  if ($("node-finder").hidden || !displayed) return;
+  const graph = currentGraph();
+  const state = spatialState(graph);
+  const query = $("node-search").value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const matches = graph.nodes.filter(node => {
+    const text = [nodeCaption(node), nodeLocation(node), node.feature_id, node.kind, traceNodeName(node)].join(" ").toLowerCase();
+    return query.every(word => text.includes(word));
+  });
+  $("node-search-status").textContent = matches.length ? `${matches.length} ${matches.length === 1 ? "node" : "nodes"}. Select a name to fly there.`
+    : "No matching nodes in this view. Try a different name or switch to More relationships.";
+  $("node-search-results").replaceChildren(...matches.map(node => {
+    const item = button(undefined, () => goToNode(node.id), "node-search-result");
+    item.dataset.graphNode = node.id;
+    item.disabled = state.mutedNodes.has(node.id);
+    item.append(el("strong", nodeCaption(node)), el("span", nodeLocation(node)),
+      el("small", item.disabled ? "Outside current turn filter. Choose All turns to visit." : "Go to node ↗"));
+    if (node.feature_id) item.title = node.feature_id;
+    return item;
+  }));
+}
+
+function showFlow(snapshot) {
+  flowSnapshot = snapshot;
+  const { graph, route, step, preview, previewing, isolated, flowFocus, following, navigation, motion } = snapshot;
+  if (graph) {
+    const selectionChanged = navigationSelection !== snapshot.selectedNode || navigationTarget?.graph !== graph;
+    const id = snapshot.hoveredNode ?? (selectionChanged ? snapshot.selectedNode : navigationTarget?.id);
+    navigationSelection = snapshot.selectedNode;
+    const node = graph.nodes.find(node => node.id === id);
+    navigationTarget = node ? { graph, id } : null;
+    $("node-readout").hidden = !spatial || !node || !$("node-finder").hidden;
+    if (node) {
+      $("node-readout-label").textContent = snapshot.hoveredNode ? "Pointed node" : id === snapshot.selectedNode ? "Selected node" : "Last pointed node";
+      $("node-readout-name").textContent = nodeCaption(node);
+      $("node-readout-detail").textContent = nodeLocation(node);
+    }
+  }
+  if (graph) $("space-count").textContent = isolated && (preview ?? route)
+    ? `${(preview ?? route).nodes.length}/${graph.nodes.length} nodes · ${(preview ?? route).edges.length}/${graph.edges.length} connections`
+    : `${graph.nodes.length} nodes / ${graph.edges.length} connections`;
+  $("isolate-flow").setAttribute("aria-pressed", String(isolated));
+  $("isolate-flow").textContent = isolated ? "Restore context" : "Isolate flow";
+  $("isolate-flow").disabled = !route && !isolated;
+  $("flow-context").setAttribute("aria-pressed", String(!flowFocus));
+  $("flow-context").textContent = flowFocus ? "Show all connections" : "Dim other connections";
+  $("fly-space").setAttribute("aria-pressed", String(navigation === "fly"));
+  $("fly-space").textContent = navigation === "fly" ? "Orbit mode" : "Enter flow · WASD";
+  $("flow-preview").textContent = preview ? `Preview · ${preview.nodes.length} steps · click to pin`
+    : previewing ? "No complete route through this item in the current view"
+      : navigation === "fly" ? "Flying · arrows look · Q/E rise or fall · Home returns" : "Input → internal signals → answer";
+  $("focus-path").disabled = !route;
+  $("follow-path").disabled = !route?.edges.length || !motion;
+  $("follow-path").title = motion ? "Move through each node of the pinned path" : "Enable Play flow for automatic travel; manual steps are always available";
+  $("follow-path").setAttribute("aria-pressed", String(following));
+  $("follow-path").textContent = following ? "Stop travel" : "Travel path";
+  $("flow-prev").disabled = !route || step <= 0;
+  $("flow-next").disabled = !route || step >= route.nodes.length - 1;
+  $("flow-position").textContent = route ? `${step + 1} / ${route.nodes.length}` : "No route";
+  $("flow-title").textContent = route ? "Pinned flow" : "No complete flow in this view";
+  $("flow-summary").textContent = route
+    ? "One representative route through the selection. Edge labels are the original signed weights."
+    : "No connected input-to-answer route through this selection. Choose another node, turn, or overview.";
+  const signature = JSON.stringify([graph?.nodes.map(node => node.id), route?.nodes, route?.edges, route?.edges.map(index => graph.edges[index].weight)]);
+  if (signature !== flowSignature) {
+    flowSignature = signature;
+    const nodes = new Map(graph?.nodes.map(node => [node.id, node]));
+    $("flow-steps").replaceChildren(...(route?.nodes ?? []).map((id, index) => {
+      const item = el("li");
+      if (index > 0) {
+        const weight = graph.edges[route.edges[index - 1]].weight;
+        const edge = button(`${weight > 0 ? "+" : ""}${weight.toPrecision(3)} →`, () => space?.selectFlowEdge(index - 1), "flow-weight");
+        edge.dataset.edgeIndex = route.edges[index - 1];
+        edge.dataset.sign = weight < 0 ? "negative" : "positive";
+        edge.title = "Inspect this signed contribution";
+        item.append(edge);
+      }
+      const node = nodes.get(id);
+      const control = button(undefined, () => space?.visitStep(index), "flow-step");
+      control.dataset.step = index;
+      control.dataset.graphNode = id;
+      control.dataset.kind = node.kind;
+      control.title = traceNodeName(node);
+      control.append(el("span", String(index + 1), "flow-number"), el("span", nodeCaption(node)));
+      item.append(control);
+      return item;
+    }));
+  }
+  $("flow-steps").querySelectorAll(".flow-step").forEach(button => {
+    const current = Number(button.dataset.step) === step;
+    button.setAttribute("aria-current", current ? "step" : "false");
+  });
+}
+
 function draw() {
+  const graph = circuitMode ? displayed?.circuit : displayed?.pathGraph;
+  if (!graph?.nodes.length) { space?.setActive(false); return; }
+  const state = spatialState(graph);
+  $("space-count").textContent = `${graph.nodes.length} nodes / ${graph.edges.length} connections`;
+  $("node-count").textContent = `(${graph.nodes.length})`;
+  $("focus-node").disabled = !state.selectedNode;
+  const list = $("node-picks");
+  const focused = list.contains(document.activeElement) ? document.activeElement.dataset.graphNode : null;
+  list.replaceChildren(...graph.nodes.map((node) => {
+    const item = button(`${nodeCaption(node)}${node.layer != null ? ` · L${node.layer}` : ""}`, () => {
+      if (spatial && space) space.chooseEvidence(state.nodeEvidence.get(node.id));
+      else selectEvidence(state.nodeEvidence.get(node.id));
+    });
+    item.title = traceNodeName(node);
+    item.dataset.graphNode = node.id;
+    item.setAttribute("aria-pressed", String(state.selectedNode === node.id));
+    item.toggleAttribute("data-muted", state.mutedNodes.has(node.id));
+    item.addEventListener("pointerenter", () => { if (spatial) space?.preview(node.id); });
+    item.addEventListener("pointerleave", () => space?.preview());
+    item.addEventListener("focus", () => { if (spatial) space?.preview(node.id); });
+    item.addEventListener("blur", () => space?.preview());
+    return item;
+  }));
+  if (focused) [...list.children].find((item) => item.dataset.graphNode === focused)?.focus({ preventScroll: true });
+  if (spatial && !space && !spaceLoading && !spaceUnavailable) {
+    $("space-status").textContent = "Opening the attribution space…";
+    spaceLoading = import("./attribution-space.mjs").then(({ AttributionSpace }) => {
+      space = new AttributionSpace($("graph-view"), { onSelect: selectEvidence, onFailure: spaceFailed, onFlow: showFlow, describe: traceNodeName });
+      $("space-status").textContent = "";
+      draw();
+    }).catch(() => spaceFailed("3D graphics are unavailable in this browser. The 2D map and all evidence remain available."));
+  }
+  updateSpatialControls();
+  space?.setActive(spatial);
+  if (spatial && space) space.setGraph(graph, state);
+  else drawFlat();
+  renderNodeFinder();
+}
+
+function drawFlat() {
   const panel = $("graph-view");
   if (panel.offsetWidth === 0) return;
   const graph = circuitMode ? displayed?.circuit : displayed?.pathGraph;
@@ -235,7 +451,7 @@ function draw() {
     const selected = circuitMode ? edge.id === selection : edge.evidence.some(({ id }) => id === selection);
     const incident = circuitMode && (edge.source_id === selection || edge.target_id === selection);
     const muted = circuitMode ? activeBranch && !activeBranch.edges.has(edge.id) : pathItemMuted(edge);
-    ctx.strokeStyle = selected ? "#f3f2e7" : edge.weight < 0 ? "#e69a80" : "#bddc84";
+    ctx.strokeStyle = selected ? "#f3f2e7" : edge.weight < 0 ? "#f1a083" : "#8bdce5";
     ctx.fillStyle = ctx.strokeStyle;
     ctx.globalAlpha = muted ? .14 : selected || incident ? 1 : circuitMode ? .52 : .9;
     ctx.lineWidth = selected || incident ? 2.5 : 1.3;
@@ -508,6 +724,7 @@ function applyTurnFilter() {
 }
 
 function setGraphMode(showCircuit) {
+  graphModeRevision++;
   circuitMode = showCircuit;
   selection = null;
   view = { zoom: 1, x: 0, y: 0 };
@@ -535,7 +752,7 @@ function setGraphMode(showCircuit) {
     const inbound = new Map();
     for (const edge of edges) inbound.set(edge.target_id, (inbound.get(edge.target_id) || 0) + 1);
     const shared = nodes.filter((node) => node.kind === "feature" && inbound.get(node.id) > 1).length;
-    $("circuit-stats").textContent = `${nodes.length}/${total_nodes} nodes · ${edges.length}/${total_edges} edges · ${shared} features with converging edges shown. Solid green edges are positive. Dashed coral edges are negative.`;
+    $("circuit-stats").textContent = `${nodes.length}/${total_nodes} nodes · ${edges.length}/${total_edges} edges · ${shared} features with converging edges shown. Solid edges are positive. Dashed coral edges are negative.`;
   }
   applyTurnFilter();
 }
@@ -561,6 +778,7 @@ $("circuit-density").addEventListener("click", () => {
 async function loadCircuit(focus, density = "standard") {
   if (busy || (!displayed?.caseId && !displayed?.analysisId)) return;
   const result = displayed;
+  const modeRevision = graphModeRevision;
   const prefix = result.caseId ? `/api/v1/cases/${result.caseId}` : `/api/v1/analysis/${result.analysisId}`;
   const params = new URLSearchParams({ density });
   if (focus) params.set("focus", focus);
@@ -569,7 +787,8 @@ async function loadCircuit(focus, density = "standard") {
   let message = "";
   try {
     result.circuit = await request(`${prefix}/circuit?${params}`);
-    if (result === displayed) setGraphMode(true);
+    // A delayed neighborhood must not override a newer choice of graph view.
+    if (result === displayed && modeRevision === graphModeRevision) setGraphMode(true);
   } catch (error) {
     message = error.message;
   } finally {
@@ -784,12 +1003,20 @@ function loadCorrectionDraft() {
 
 $("example").addEventListener("click", example);
 $("zoom-in").addEventListener("click", () => {
+  if (spatial && space) { space.zoom(1 / 1.2); return; }
   view.zoom = Math.min(Math.max(3, 1.4 / fitScale), Math.max(view.zoom * 1.2, .8 / fitScale));
   draw();
 });
-$("zoom-out").addEventListener("click", () => { view.zoom = Math.max(.55, view.zoom / 1.2); draw(); });
-$("reset-view").addEventListener("click", () => { view = { zoom: 1, x: 0, y: 0 }; draw(); });
+$("zoom-out").addEventListener("click", () => {
+  if (spatial && space) { space.zoom(1.2); return; }
+  view.zoom = Math.max(.55, view.zoom / 1.2); draw();
+});
+$("reset-view").addEventListener("click", () => {
+  if (spatial && space) { space.reset(); return; }
+  view = { zoom: 1, x: 0, y: 0 }; draw();
+});
 $("graph-view").addEventListener("pointerdown", (event) => {
+  if (spatial && space) return;
   if (event.target.closest("button") || !event.isPrimary) return;
   drag = { id: event.pointerId, x: event.clientX, y: event.clientY };
   $("graph-view").setPointerCapture(event.pointerId);
@@ -806,6 +1033,78 @@ for (const name of ["pointerup", "pointercancel", "lostpointercapture"]) {
   $("graph-view").addEventListener(name, () => { drag = undefined; });
 }
 addEventListener("resize", draw);
+$("view-3d").addEventListener("click", () => { spatial = true; draw(); });
+$("view-2d").addEventListener("click", () => { spatial = false; draw(); });
+$("focus-node").addEventListener("click", () => space?.focus());
+$("find-node").addEventListener("click", () => setNodeFinder($("node-finder").hidden));
+$("close-node-finder").addEventListener("click", () => setNodeFinder(false));
+$("node-search").addEventListener("input", renderNodeFinder);
+$("go-to-node").addEventListener("click", () => { if (navigationTarget) goToNode(navigationTarget.id); });
+$("card-size").addEventListener("input", event => space?.setCardSize(Number(event.target.value) / 100));
+$("focus-path").addEventListener("click", () => space?.focusPath());
+$("top-view").addEventListener("click", () => space?.viewFromAbove());
+$("cross-view").addEventListener("click", () => space?.viewCrossSection());
+$("follow-path").addEventListener("click", () => space?.followPath());
+$("flow-prev").addEventListener("click", () => space?.visitStep(flowSnapshot.step - 1));
+$("flow-next").addEventListener("click", () => space?.visitStep(flowSnapshot.step + 1));
+$("isolate-flow").addEventListener("click", () => space?.setIsolation(!space.isolated));
+$("flow-context").addEventListener("click", () => space?.setFlowFocus(!space.flowFocus));
+$("fly-space").addEventListener("click", () => {
+  space?.stopFollowing();
+  if (space?.navigation === "fly") space.setNavigation("orbit");
+  else space?.enterFlow();
+  space?.renderer.domElement.focus({ preventScroll: true });
+});
+$("space-depth").addEventListener("input", (event) => space?.setDepth(Number(event.target.value) / 100));
+$("space-motion").addEventListener("click", () => { space?.setMotion(!space.motion); updateSpatialControls(); });
+$("graph-view").addEventListener("space-motion", updateSpatialControls);
+let immersionFocus;
+let inertElements = [];
+function setImmersed(enabled) {
+  const shell = $("space-shell");
+  shell.classList.toggle("is-immersed", enabled);
+  document.body.classList.toggle("space-immersed", enabled);
+  $("immerse").setAttribute("aria-pressed", String(enabled));
+  workspaceShell.updateImmersion(enabled);
+  if (enabled) {
+    immersionFocus = document.activeElement;
+    shell.setAttribute("role", "dialog");
+    shell.setAttribute("aria-modal", "true");
+    shell.setAttribute("aria-label", "Immersive attribution space");
+    let branch = shell;
+    while (branch.parentElement && branch !== document.body) {
+      for (const sibling of branch.parentElement.children) {
+        if (sibling !== branch && !sibling.inert) { sibling.inert = true; inertElements.push(sibling); }
+      }
+      branch = branch.parentElement;
+    }
+    $("immerse").focus();
+  } else {
+    inertElements.forEach((item) => { item.inert = false; });
+    inertElements = [];
+    shell.removeAttribute("role");
+    shell.removeAttribute("aria-modal");
+    shell.removeAttribute("aria-label");
+    immersionFocus?.focus({ preventScroll: true });
+  }
+  draw();
+  space?.resize();
+}
+$("immerse").addEventListener("click", () => setImmersed(!$("space-shell").classList.contains("is-immersed")));
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && !$("node-finder").hidden) { event.preventDefault(); setNodeFinder(false); return; }
+  if (event.key === "Escape" && workspaceShell.activePanel) { event.preventDefault(); workspaceShell.closePanel(); return; }
+  if (!$("space-shell").classList.contains("is-immersed")) return;
+  if (event.key === "Escape") { event.preventDefault(); setImmersed(false); }
+  if (event.key === "Tab") {
+    const focusable = [...$("space-shell").querySelectorAll("button:not(:disabled), input, summary, canvas[tabindex]")].filter((item) => item.checkVisibility());
+    const first = focusable[0];
+    const last = focusable.at(-1);
+    if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus(); }
+    else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
+  }
+});
+addEventListener("pagehide", (event) => { if (!event.persisted) space?.dispose(); });
 appendTurn("user");
 showTranscript();
 request("/api/v1/analysis/capabilities").then((state) => {
