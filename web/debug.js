@@ -14,7 +14,7 @@ const KIND = { fact: "User states a fact", ack: "Assistant confirms", distract_u
 const METHODS = { synapse: "Synapse (model internals)", attention: "Attention", gradient: "Gradient", lexical: "Word match" };
 
 const RULES = { n_after: "counting the turns between the correction and the question", n_before: "counting the turns before the correction", recap_before: "whether a recap repeated the old value", ack_mentions_old: "whether the first reply repeated the old value", correction_ack_mentions_new: "whether the reply to the correction named the new value" };
-let summary = null, current = null, method = "synapse", map = null;
+let summary = null, current = null, method = "synapse", map = null, space = null, view = "3d", spaceTried = false;
 
 async function api(path) {
   const response = await fetch(path);
@@ -82,8 +82,7 @@ function renderCase() {
     : `The user changed “${c.old}” to “${c.new}”. The assistant answered “${c.reply}”.`;
   $("legend").hidden = false;
   $("map-wrap").hidden = false;
-  map.show(c, method);
-  $("map").setAttribute("aria-label", map.summary());
+  showMap();
   const turns = c.turns.map((t) => turnCard(t, v));
   turns.push(el("li", { className: "answer" }, el("div", { className: "turn-top" }, el("span", { textContent: "Assistant reply" }),
     el("span", { className: `tag ${c.chosen === "old" ? "old" : "fix"}`, textContent: c.chosen === "old" ? `old value · should be “${c.new}”` : "new value" })),
@@ -134,8 +133,9 @@ function turnCard(t, v) {
   const card = el("li", { className: classes }, parts);
   card.dataset.idx = t.idx;
   if (scored) {
-    card.addEventListener("pointerenter", () => { map.highlight(t.idx); flag(t.idx); });
-    card.addEventListener("pointerleave", () => { map.highlight(null); flag(null); });
+    card.addEventListener("pointerenter", () => { map.highlight(t.idx); space?.preview(t.idx); flag(t.idx); });
+    card.addEventListener("pointerleave", () => { map.highlight(null); space?.preview(null); flag(null); });
+    card.addEventListener("click", () => space?.select(t.idx));
   }
   return card;
 }
@@ -225,6 +225,38 @@ async function route() {
   if (tab === "debugger" && id && current?.id !== id) openCase(id);
 }
 
+async function ensureSpace() {
+  if (space || spaceTried) return space;
+  spaceTried = true;
+  try {
+    const { createSpace } = await import("./ctx-space.mjs");
+    space = createSpace($("space-host"), {
+      onTurn: (idx) => { flag(idx); if (idx != null) document.querySelector(`#turns .turn[data-idx="${idx}"]`)?.scrollIntoView({ behavior: "smooth", block: "center" }); },
+      onFailure: () => setView("flat"),
+      onRoute: (text) => { $("route-readout").textContent = text; },
+    });
+  } catch { space = null; }
+  return space;
+}
+function setView(next) {
+  view = next;
+  const three = next === "3d";
+  $("space-host").hidden = !three; $("space-actions").hidden = !three; $("map").hidden = three;
+  $("route-readout").hidden = !three;
+  $("map-hint").textContent = three ? "Drag to move · scroll to zoom · click a node" : "Hover a turn to follow its links · click to jump to it";
+  $("view-3d").setAttribute("aria-pressed", String(three)); $("view-flat").setAttribute("aria-pressed", String(!three));
+  if (current) showMap();
+}
+async function showMap() {
+  const c = current;
+  if (view === "3d") {
+    const s = await ensureSpace();
+    if (s) { if (current === c) s.show(c); return; }
+    view = "flat"; setView("flat"); return;
+  }
+  map.show(c, method);
+  $("map").setAttribute("aria-label", map.summary());
+}
 function flag(idx) {
   document.querySelectorAll("#turns .turn").forEach((n) => n.toggleAttribute("data-hot", idx != null && Number(n.dataset.idx) === idx));
 }
@@ -237,6 +269,10 @@ async function boot() {
   select.replaceChildren(...Object.entries(METHODS).map(([k, label]) => el("option", { value: k, textContent: label })));
   select.addEventListener("change", () => { method = select.value; if (current) renderCase(); });
   for (const id of ["outcome", "split"]) $(id).addEventListener("change", loadCases);
+  $("view-3d").addEventListener("click", () => setView("3d"));
+  $("view-flat").addEventListener("click", () => setView("flat"));
+  $("space-reset").addEventListener("click", () => space?.space.reset());
+  $("space-follow").addEventListener("click", () => space?.space.followPath());
   window.addEventListener("hashchange", route);
   try {
     summary = await api("/api/ctx/summary");

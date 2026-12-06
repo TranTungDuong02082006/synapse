@@ -7,6 +7,7 @@
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="/studio.css">
   <link rel="stylesheet" href="/debug.css">
+  <script type="importmap">{"imports":{"three":"/vendor/three/build/three.module.min.js","three/addons/":"/vendor/three/examples/jsm/"}}</script>
   <script type="module" src="/debug.js"></script>
 </head>
 <body class="debug-page">
@@ -42,9 +43,16 @@
             <label class="method">Rank turns by<select id="method"></select></label>
           </header>
           <div id="map-wrap" class="map-wrap" hidden>
-            <canvas id="map" role="img" aria-label="Influence map"></canvas>
+            <div class="map-bar">
+              <div class="seg" role="group" aria-label="Map view"><button id="view-3d" type="button" aria-pressed="true">3D</button><button id="view-flat" type="button" aria-pressed="false">Flat</button></div>
+              <span id="map-hint" class="map-hint">Drag to move · scroll to zoom · click a node</span>
+              <span class="map-actions" id="space-actions"><button id="space-reset" type="button">Reset view</button><button id="space-follow" type="button">Follow the path</button></span>
+            </div>
+            <div id="space-host" class="space-host"></div>
+            <canvas id="map" role="img" aria-label="Influence map" hidden></canvas>
             <div id="map-tip" class="map-tip" hidden></div>
-            <p class="map-key"><span><i class="key-line"></i>Pushes toward the answer given</span><span><i class="key-line against"></i>Pushes against it</span><span>Thicker means stronger</span></p>
+            <p id="route-readout" class="route-readout" aria-live="polite"></p>
+            <p class="map-key"><span><i class="key-line"></i>Solid: pushes toward the answer given</span><span><i class="key-line against"></i>Dashed: pushes against it</span><span>Thicker or brighter means stronger</span></p>
           </div>
           <p id="legend" class="legend" hidden><span><i class="bar-swatch support"></i>How much the model leaned on it</span><span><i class="bar-swatch effect"></i>What happens to the answer if it is removed</span></p>
           <ol id="turns" class="turns"></ol>

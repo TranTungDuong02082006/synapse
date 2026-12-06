@@ -170,3 +170,14 @@ def load_measured_edges(case_id):
     dataset = json.loads((BACKEND / "artifacts/delay-expanded/dataset-v1.json").read_text())
     case = next(case for case in dataset["cases"] if case["case_id"] == case_id)
     return {(edge["source_id"], edge["target_id"]): edge["weight"] for edge in case["edges"]}
+
+
+def test_debugger_serves_the_3d_viewer_it_imports():
+    """debug.html's import map and the 3D adapter must point at files the server really serves."""
+    from pathlib import Path
+    web = Path(__file__).resolve().parents[2] / "web"
+    page = (web / "debug.html").read_text()
+    assert '"three":"/vendor/three/build/three.module.min.js"' in page
+    for name in ("vendor/three/build/three.module.min.js", "vendor/three/build/three.core.min.js", "ctx-space.mjs",
+                 "attribution-space.mjs", "spatial-layout.mjs", "ctx-graph.mjs"):
+        assert (web / name).is_file(), name

@@ -82,6 +82,8 @@ python -m synapse_backend.ctxdebug.readme_table backend/artifacts/ctxdebug   # t
 | `docs/05-study-design.md` | Study design, definitions, what is and is not claimed |
 | `archive/` | Earlier explorations, kept for the record and not part of the product |
 
+The 3D influence map reuses the attribution-space viewer built on the frontend branch (three.js, MIT, vendored under `web/vendor/three`), fed by `web/ctx-space.mjs`. A flat 2D map is the fallback when WebGL is unavailable.
+
 Older pages (`/timeline.html`, the Analyze workspace and the eight-case dataset) are still served from the earlier prototype. They are not part of this study.
 
 ## AI tool disclosure
