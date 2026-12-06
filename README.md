@@ -1,104 +1,92 @@
-# Synapse
+# Synapse — a context debugger for LLM apps
 
-> **See what an LLM remembers, forgets, and reasons with — across every turn of a conversation.**
+> **When your assistant keeps using the old value after the user corrected it, which turn is to blame?**
 
-Synapse turns each answer of an open LLM into a causal map — *which earlier turn, through which internal features, produced this answer* — using attribution graphs over transcoder features. Hundreds of these maps are merged into one [Relate](https://github.com/relatedb/relate) graph database, where an investigator agent (over MCP) proposes hypotheses about the model's mechanisms, runs interventions on the real model, and records statistically-tested evidence back into the same graph.
+Synapse reads the inside of an open model (Gemma 3 1B IT + Gemma Scope 2 transcoders) and traces a wrong answer back to the turn of the conversation that produced it. It then shows what to change. Hundreds of traced conversations are joined in a [Relate](https://github.com/relatedb/relate) graph, so the same failure can be recognised across conversations, and the repairs that worked on similar failures are shown next to it.
 
 Built for the **Relate by Neo4j Hackathon** (Nov 11 – Dec 11, 2026).
 
-## Status
+An open model is used as a **diagnostic proxy**. You replay the failing conversation through it, and the diagnosis tells you which turn the open model relied on. It does not look inside a closed API model. Whether findings carry over to your production model is something to test, not assume.
 
-The local demo runs eight verified Update conversations. Core documents:
+## What was measured
 
-- [Research proposal](docs/01-research-proposal.md) — math core (temporal decomposition of attribution graphs, turn reliance, memory flow, cross-prompt aggregation, evidence protocol), hypotheses, experiments, gate experiments.
-- [Product proposal](docs/02-product-proposal.md) — three pillars (Memory Timeline, Cross-prompt Atlas, Evidence Agent), architecture, Relate schema, MCP tools, UI, plan.
-- [Hackathon MVP implementation roadmap](docs/03-mvp-implementation-roadmap.md) — four branches, handoff contracts, acceptance evidence, and submission gates.
-- [Background literature review](reports/) and [research notes](research_notes/).
+All numbers are produced by `make study` and shipped in [`backend/artifacts/ctxdebug/results.json`](backend/artifacts/ctxdebug/results.json). The model is Gemma 3 1B IT. The 1,080 conversations are synthetic: a user states a value, corrects it, and later asks for it, drawn from 9 template families. Three families were never used while tuning (held-out). Of 826 conversations where the model reads correctly in two control twins, **158 (19%) still answered with the superseded value**.
 
-## Local demo
+**Which turn is to blame?** The reference is a removal test: delete one turn, see how much the answer margin moves. On the 69 held-out stale answers, rank correlation between each method's per-turn scores and the removal effects:
 
-From the repository root, run `make demo` with `uv` and Relate CLI v1.2.0, then open `http://127.0.0.1:8000`. Set `RELATE=/path/to/relate` if the executable is outside PATH. The demo imports the [measured eight-case dataset](backend/artifacts/delay-expanded/) and serves the Timeline. It requires no GPU, model weights or API key.
+| Method | Correlation [95% interval] | Top-1 turn agreement |
+| --- | --- | --- |
+| **Synapse (attribution graph)** | **+0.47 [+0.40, +0.53]** | 54% |
+| Word match | +0.29 [+0.21, +0.35] | 46% |
+| Attention | +0.11 [+0.02, +0.19] | 67% |
+| Gradient × input (magnitude) | +0.05 [-0.01, +0.11] | 7% |
+| Random | -0.04 [-0.11, +0.04] | 4% |
+| Most recent turn | -0.15 [-0.22, -0.07] | 1% |
 
-1. Open **Favorite color update 16**. The model answers Purple after the user corrects the color to blue.
-2. Click **Feature 4532 · Layer 0** and select **Favorite color update 68** under Related conversations.
-3. Select **Favorite color update 16** again and open its knockout evidence. The measured change in the corrected-minus-original logit margin is **+2.254**. The result is labeled inconclusive because it is a single intervention.
+Synapse orders the turns better than every baseline. Its paired advantage over word match is +0.18 [+0.13, +0.24]. Conversations generated after the method was fixed (a confirmatory subset, n=50) give the same picture (+0.50 vs +0.30). **Attention picks the single top turn more often than Synapse** (67% vs 54%), and we say so in the app.
 
-With the demo running, verify the release API with `python3 ops/smoke/smoke.py --base http://127.0.0.1:8000 --release`. [Kaggle source run](https://www.kaggle.com/code/mingphm/synapse-update-delay-expanded)
+**What fixes it?** Held-out stale answers, share repaired when the conversation is edited and replayed:
 
-## Live Analyze
+| Edit | Fixed [95% interval] |
+| --- | --- |
+| Repeat the correction right before the question | 42% [31%, 54%] |
+| Generic “use the latest information” note | 36% [26%, 48%] |
+| Delete the turn Synapse blames | 20% [12%, 31%] |
+| Delete every turn that mentions the old value (uses labels) | 16% [9%, 26%] |
 
-The homepage leads into the Analyze workspace. Use **Try an example** to explore a recorded trace, or **Update Timeline** for the eight-case Relate demo. Both work on CPU.
+Repeating the correction is the strongest edit (58% vs 37% on the tuning families, where the gap is clear; on held-out families the intervals overlap). **We do not claim that deleting the blamed turn is a fix.** Even deleting every old-value turn rarely works. The old fact is not too strong. The correction is too weak.
 
-In Analyze, **Load pickup scenario** starts a chat about a fictional order. Ask for the pickup address, then use **Write a follow-up → Use address update** to test whether the assistant switches to the new location. **Check the reply** highlights literal address mentions. With Gemma configured, **Trace token** shows the feature paths for a selected reply token and links them to the original chat turns.
+**Does Relate add something?** From the tuning families, Relate learns which transcoder features sit in old-value turns of stale answers. Scored on held-out families, that signature separates stale from updated conversations with **AUROC 0.71 [0.62, 0.78]** (permutation p < 0.001). The best structural predictor (distance between correction and question) reaches 0.67, so the edge is modest. Features are chosen by the direction they push the answer, never by the conversation's own outcome (an earlier version of this test leaked the outcome and reported 0.95; the leak is fixed).
 
-**Try an example** opens the recorded Relate circuit. Select a feature to inspect its incoming and outgoing edges, use **Open neighborhood** to load adjacent edges, or switch to **Strongest paths** to see the union of the available paths. Live traces retain up to two ranked paths per turn. **More relationships** adds branches to the displayed circuit, and **Wider canvas** fits the graph across the workspace. Choose **All turns** or a single source turn below the view controls. The selection stays active when switching views and highlights the branches that lead from that turn to the selected token. For a live trace, **Explain this neighborhood** gives Gemma the selected signed edges and their source coordinates.
+Limits: one small model, synthetic conversations from 9 templates, bf16 on Apple MPS, 450 traced conversations. Details and the choices fixed before held-out evaluation are in [docs/05-study-design.md](docs/05-study-design.md).
 
-**Load shipping scenario** starts a fictional routing decision with two services, a budget, a deadline and an eligibility rule. Ask Gemma for the first reply, send the shipment update, and trace the distinguishing answer token for each run. Expected task answers are Ground and Express respectively. Record the replies and inspect which source turns and features connect to their tokens. The scenario is a test input and has no recorded trace yet.
+## Try it
 
-Open **Test a correction** to create your own case. Enter the original and updated values, ask the same question before and after the correction, and paste the two replies. Synapse highlights the exact matching text and saves a JSON report. This comparison runs in the browser. With a configured worker, you can ask Gemma for either reply or open the revised conversation in Analyze to trace a token.
-
-For live tracing on your GPU host, use one Uvicorn worker and the environment below on that same host. Use a local **Gemma 3 1B IT Transformers** checkpoint and its matching Gemma Scope 2 transcoder. Live sessions keep conversation text in the server process for up to 30 minutes of access. Run on a private endpoint until you add authentication and a workload limit appropriate for your deployment.
-
-```sh
-uv sync --locked --project backend
-uv pip install --python backend/.venv/bin/python -r backend/requirements-ai.txt
-export SYNAPSE_LIVE_MODEL_DIR=/path/to/gemma-3-1b-it
-export SYNAPSE_LIVE_TRANSCODER=mwhanna/gemma-scope-2-1b-it/transcoder_all/width_16k_l0_small
-UV_NO_SYNC=1 make demo
-```
-
-Prepare a generated or pasted answer, pick one token and trace it. A pasted answer is scored using its earlier supplied tokens as context. The graph shows retained feature-bearing paths to the selected token. Gemma generates an explanation from the selected evidence, and the workspace links back to the evidence provided to it. Live analysis does not run knockout interventions. VRAM requirements and latency for this interactive worker still need a GPU smoke test.
-
-### NVIDIA T4 smoke test
-
-On a T4 with 16 GB of VRAM, start with the same 1B IT checkpoint and transcoder in `float32`. Verify that the server sees the T4, then set these variables before starting the worker:
+Requires [`uv`](https://docs.astral.sh/uv/) and the [Relate CLI v1.2.0](https://github.com/relatedb/relate/releases/tag/v1.2.0) on your `PATH` (or `RELATE=/path/to/relate`). No GPU, model weights or API key are needed: the demo serves the precomputed study.
 
 ```sh
-nvidia-smi --query-gpu=index,name,memory.total --format=csv
-export SYNAPSE_LIVE_DEVICE=cuda:0
-export SYNAPSE_LIVE_DTYPE=float32
-UV_NO_SYNC=1 make demo
+make demo            # http://127.0.0.1:8000
+make verify          # unit tests, then the API smoke test (run while the demo is up)
 ```
 
-Open Analyze, load the pickup scenario and use Gemma for both replies. Trace a token from the address Gemma gives after the correction and check that the graph and explanation appear. Monitor VRAM during the first trace with `nvidia-smi -l 1` because the worker loads the tracer on demand and keeps the original model resident. If `float32` runs out of memory, restart with `SYNAPSE_LIVE_DTYPE=float16` and rerun both replies, the trace and the explanation. Record the actual GPU, dtype, peak VRAM and first-trace latency.
+1. Open the **Debugger** tab and pick a stale conversation. The model answered the old value after a correction.
+2. Read the verdict: which turn the model relied on, whether the removal test agrees, and which edit repaired similar failures.
+3. Use **Similar failures** to jump to conversations that share internal features, and compare which repairs worked there.
+4. **Study evidence** shows every table above with its interval and the caveats. **Mechanism atlas** lists features that recur in stale answers across families.
 
-## Interface and design system
+A container image is provided (`Dockerfile`): `docker build -t synapse . && docker run -p 8000:8000 synapse`. It builds both Relate stores at image build time.
 
-The Timeline and component catalogue share a lightweight, English design system
-with System, Light and Dark appearance. Open `/design-system.html` on the demo
-server to explore foundations, controls, context/evidence patterns and interactive
-states. The catalogue works without the model or Relate.
+## Reproduce the study
 
-See [DESIGN.md](DESIGN.md) for the implementation plan, tokens, component rules,
-accessibility, scientific copy and team handoff. For a catalogue-only local preview:
+Needs Apple Silicon or CUDA. Roughly 2 hours of tracing for 450 conversations on an M-series laptop (no A100 required), resumable.
 
 ```sh
-python -m http.server 8765 --bind 127.0.0.1 --directory web
+uv run --project backend --extra experiments python -c \
+  "from huggingface_hub import snapshot_download as d; d('unsloth/gemma-3-1b-it', local_dir='data/models/gemma-3-1b-it')"
+make study RUN=data/ctxdebug/runs/mine PER_FAMILY=120
+make release-bundle RUN=data/ctxdebug/runs/mine     # bundle + Relate store + signature test
+python -m synapse_backend.ctxdebug.readme_table backend/artifacts/ctxdebug   # tables above, from results.json
 ```
 
-Open `http://127.0.0.1:8765/design-system.html`. Use `make demo` for the actual
-Timeline with the API and Relate; the static preview does not provide those APIs.
+`unsloth/gemma-3-1b-it` is an ungated mirror of the same weights. The transcoder is `mwhanna/gemma-scope-2-1b-it`, `transcoder_all/width_16k_l0_small`. The release bundle carries a `SHA256SUMS` file that the store builder verifies.
 
-To preview both the Timeline and design system with synthetic contract data
-on Windows, run this single-line command in PowerShell from the repository root:
+## Repository map
 
-```powershell
-python ops/stub-api/server.py --host 127.0.0.1 --port 8765 --fixture backend/contracts/http-v1.example.json --web-dir web
-```
+| Path | What |
+| --- | --- |
+| `backend/synapse_backend/ctxdebug/` | The study: task generator, behaviour, removal test, diagnosers, attribution tracing, repairs, evaluation, bundle export |
+| `backend/synapse_backend/ctx_api.py` | `/api/ctx/*` endpoints |
+| `graph/ctxdebug_*.py` | Relate schema, queries (stale signature, similar failures, repair outcomes) and the signature test |
+| `web/debug.*` | The Debugger UI |
+| `backend/artifacts/ctxdebug/` | Release bundle: per-conversation traces, results, signature test, checksums |
+| `docs/05-study-design.md` | Study design, definitions, what is and is not claimed |
+| `archive/` | Earlier explorations, kept for the record and not part of the product |
 
-Open `http://127.0.0.1:8765/` for the Timeline, or
-`http://127.0.0.1:8765/design-system.html` for the catalogue. Keep the terminal
-running; press Ctrl+C to stop. This UI preview needs Python 3.10+ and no package
-installation, GPU, API key or Relate. The fixture is for development only.
-If port 8765 is occupied, use another port and update the URL accordingly.
-
-## Planned stack
-
-Relate (Python `relate-db`, `relate serve` Bolt/HTTP/MCP, `@relate/relate-wasm`) · circuit-tracer · Gemma 3 + Gemma Scope 2 transcoders · PyTorch · MCP · React + Vite · transformers.js
+Older pages (`/timeline.html`, the Analyze workspace and the eight-case dataset) are still served from the earlier prototype. They are not part of this study.
 
 ## AI tool disclosure
 
-Research, documentation and code in this repository are developed with the help of AI coding tools (Claude Code). See the submission write-up for details.
+Research, documentation and code in this repository are developed with the help of AI coding tools (Claude Code).
 
 ## License
 
