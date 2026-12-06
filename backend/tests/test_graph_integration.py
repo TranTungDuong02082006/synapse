@@ -170,3 +170,15 @@ def load_measured_edges(case_id):
     dataset = json.loads((BACKEND / "artifacts/delay-expanded/dataset-v1.json").read_text())
     case = next(case for case in dataset["cases"] if case["case_id"] == case_id)
     return {(edge["source_id"], edge["target_id"]): edge["weight"] for edge in case["edges"]}
+
+
+def test_intro_transition_recognises_its_preview_page():
+    """intro.js only enables the zoom-in transition when the iframe page holds the element it looks for."""
+    from pathlib import Path
+    web = Path(__file__).resolve().parents[2] / "web"
+    intro, index = ((web / n).read_text() for n in ("intro.js", "index.html"))
+    preview = index.split('id="workspace-preview" src="')[1].split('"')[0].lstrip("/")
+    page = (web / preview).read_text()
+    selector = intro.split('preview.contentDocument?.querySelector("')[1].split('"')[0]
+    classes = [s.strip().lstrip(".") for s in selector.split(",")]
+    assert any(f'class="{c}"' in page for c in classes), f"{preview} has none of {classes}"

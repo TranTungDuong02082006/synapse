@@ -159,7 +159,7 @@ function setup() {
 }
 
 function loadPreview() {
-  previewReady = Boolean(preview.contentDocument?.querySelector(".studio"));
+  previewReady = Boolean(preview.contentDocument?.querySelector(".studio, .debug"));
   previewWindow.hidden = !previewReady;
   document.body.classList.toggle("preview-ready", previewReady);
   restart();
