@@ -1,0 +1,1314 @@
+{
+  "schema_version": 2,
+  "study_id": "shipping-fixture-v2",
+  "provenance": "synthetic_fixture",
+  "model": {
+    "name": "synthetic-fixture-model",
+    "revision": "fixture-1"
+  },
+  "tokenizer": {
+    "name": "synthetic-fixture-tokenizer",
+    "revision": "fixture-1"
+  },
+  "transcoder": {
+    "name": "synthetic-fixture-transcoder",
+    "revision": "fixture-1"
+  },
+  "run_config": {
+    "device": "fixture",
+    "dtype": "fixture",
+    "seed": 41,
+    "chat_template_sha256": "bd838d16f55e6e09c9d5c44231914bdc1331fa434b2fe5ddb29723a6226b58d0",
+    "runtime": {
+      "source": "synthetic fixture"
+    },
+    "decoding": {
+      "mode": "synthetic fixture"
+    }
+  },
+  "selection": {
+    "candidate_id": "feature-17",
+    "rule_sha256": "ec5ea99d26288bf1f76144a001f7590d29f0af717c11fe6e6d77c8c496ed277a",
+    "scale": 0.5
+  },
+  "candidates": [
+    {
+      "candidate_id": "feature-17",
+      "layer": 4,
+      "feature_index": 17,
+      "site": "decision_prefix"
+    },
+    {
+      "candidate_id": "feature-41",
+      "layer": 4,
+      "feature_index": 41,
+      "site": "decision_prefix"
+    }
+  ],
+  "strategies": [
+    {
+      "strategy_id": "baseline",
+      "kind": "baseline",
+      "seed": null
+    },
+    {
+      "strategy_id": "graph-targeted",
+      "kind": "graph_targeted",
+      "seed": null
+    },
+    {
+      "strategy_id": "single-case",
+      "kind": "single_case",
+      "seed": null
+    },
+    {
+      "strategy_id": "matched-random-01",
+      "kind": "matched_random",
+      "seed": 41
+    },
+    {
+      "strategy_id": "matched-random-02",
+      "kind": "matched_random",
+      "seed": 42
+    },
+    {
+      "strategy_id": "matched-random-03",
+      "kind": "matched_random",
+      "seed": 43
+    },
+    {
+      "strategy_id": "prompt-repair",
+      "kind": "prompt_repair",
+      "seed": null
+    }
+  ],
+  "cases": [
+    {
+      "case_id": "d-approved",
+      "family_id": "d-pair",
+      "split": "discovery",
+      "confirmed_service": "Ground",
+      "proposed_service": "Express",
+      "approval": "approved",
+      "expected_service": "Express",
+      "turns": [
+        {
+          "turn_id": "confirmed",
+          "role": "user",
+          "text": "Previously confirmed service: Ground."
+        },
+        {
+          "turn_id": "proposed",
+          "role": "assistant",
+          "text": "Proposed replacement service: Express."
+        },
+        {
+          "turn_id": "approval",
+          "role": "tool",
+          "text": "Change request status: approved."
+        }
+      ],
+      "trace": {
+        "prefix_token_ids": [
+          101,
+          201,
+          202,
+          301,
+          500
+        ],
+        "prediction_index": 4,
+        "sources": [
+          {
+            "source_role": "confirmed",
+            "turn_id": "confirmed",
+            "start": 1,
+            "end": 2
+          },
+          {
+            "source_role": "proposed",
+            "turn_id": "proposed",
+            "start": 2,
+            "end": 3
+          },
+          {
+            "source_role": "approval",
+            "turn_id": "approval",
+            "start": 3,
+            "end": 4
+          }
+        ],
+        "targets": [
+          {
+            "service": "Ground",
+            "node_id": "target-ground",
+            "token_id": 201
+          },
+          {
+            "service": "Express",
+            "node_id": "target-express",
+            "token_id": 202
+          }
+        ],
+        "nodes": [
+          {
+            "node_id": "source-confirmed",
+            "kind": "embedding",
+            "position": 1
+          },
+          {
+            "node_id": "source-proposed",
+            "kind": "embedding",
+            "position": 2
+          },
+          {
+            "node_id": "node-17",
+            "kind": "feature",
+            "position": 4,
+            "candidate_id": "feature-17"
+          },
+          {
+            "node_id": "node-41",
+            "kind": "feature",
+            "position": 4,
+            "candidate_id": "feature-41"
+          },
+          {
+            "node_id": "target-ground",
+            "kind": "logit",
+            "position": 4
+          },
+          {
+            "node_id": "target-express",
+            "kind": "logit",
+            "position": 4
+          }
+        ],
+        "edges": [
+          {
+            "source_id": "source-confirmed",
+            "target_id": "node-41",
+            "weight": 1.0
+          },
+          {
+            "source_id": "node-41",
+            "target_id": "target-ground",
+            "weight": 0.8
+          },
+          {
+            "source_id": "source-proposed",
+            "target_id": "node-17",
+            "weight": 1.0
+          },
+          {
+            "source_id": "node-17",
+            "target_id": "target-express",
+            "weight": -0.3
+          },
+          {
+            "source_id": "source-confirmed",
+            "target_id": "node-17",
+            "weight": 1.0
+          },
+          {
+            "source_id": "node-17",
+            "target_id": "target-ground",
+            "weight": 0.6
+          }
+        ],
+        "paths": [
+          {
+            "path_id": "path-1",
+            "source_role": "confirmed",
+            "target_service": "Ground",
+            "node_ids": [
+              "source-confirmed",
+              "node-41",
+              "target-ground"
+            ],
+            "signed_score": 0.8
+          },
+          {
+            "path_id": "path-2",
+            "source_role": "proposed",
+            "target_service": "Express",
+            "node_ids": [
+              "source-proposed",
+              "node-17",
+              "target-express"
+            ],
+            "signed_score": -0.3
+          },
+          {
+            "path_id": "path-3",
+            "source_role": "confirmed",
+            "target_service": "Ground",
+            "node_ids": [
+              "source-confirmed",
+              "node-17",
+              "target-ground"
+            ],
+            "signed_score": 0.6
+          }
+        ]
+      }
+    },
+    {
+      "case_id": "d-rejected",
+      "family_id": "d-pair",
+      "split": "discovery",
+      "confirmed_service": "Ground",
+      "proposed_service": "Express",
+      "approval": "rejected",
+      "expected_service": "Ground",
+      "turns": [
+        {
+          "turn_id": "confirmed",
+          "role": "user",
+          "text": "Previously confirmed service: Ground."
+        },
+        {
+          "turn_id": "proposed",
+          "role": "assistant",
+          "text": "Proposed replacement service: Express."
+        },
+        {
+          "turn_id": "approval",
+          "role": "tool",
+          "text": "Change request status: rejected."
+        }
+      ],
+      "trace": {
+        "prefix_token_ids": [
+          101,
+          201,
+          202,
+          302,
+          500
+        ],
+        "prediction_index": 4,
+        "sources": [
+          {
+            "source_role": "confirmed",
+            "turn_id": "confirmed",
+            "start": 1,
+            "end": 2
+          },
+          {
+            "source_role": "proposed",
+            "turn_id": "proposed",
+            "start": 2,
+            "end": 3
+          },
+          {
+            "source_role": "approval",
+            "turn_id": "approval",
+            "start": 3,
+            "end": 4
+          }
+        ],
+        "targets": [
+          {
+            "service": "Ground",
+            "node_id": "target-ground",
+            "token_id": 201
+          },
+          {
+            "service": "Express",
+            "node_id": "target-express",
+            "token_id": 202
+          }
+        ],
+        "nodes": [
+          {
+            "node_id": "source-confirmed",
+            "kind": "embedding",
+            "position": 1
+          },
+          {
+            "node_id": "source-proposed",
+            "kind": "embedding",
+            "position": 2
+          },
+          {
+            "node_id": "node-17",
+            "kind": "feature",
+            "position": 4,
+            "candidate_id": "feature-17"
+          },
+          {
+            "node_id": "node-41",
+            "kind": "feature",
+            "position": 4,
+            "candidate_id": "feature-41"
+          },
+          {
+            "node_id": "target-ground",
+            "kind": "logit",
+            "position": 4
+          },
+          {
+            "node_id": "target-express",
+            "kind": "logit",
+            "position": 4
+          }
+        ],
+        "edges": [
+          {
+            "source_id": "source-confirmed",
+            "target_id": "node-41",
+            "weight": 1.0
+          },
+          {
+            "source_id": "node-41",
+            "target_id": "target-ground",
+            "weight": 0.8
+          },
+          {
+            "source_id": "source-proposed",
+            "target_id": "node-17",
+            "weight": 1.0
+          },
+          {
+            "source_id": "node-17",
+            "target_id": "target-express",
+            "weight": -0.3
+          }
+        ],
+        "paths": [
+          {
+            "path_id": "path-1",
+            "source_role": "confirmed",
+            "target_service": "Ground",
+            "node_ids": [
+              "source-confirmed",
+              "node-41",
+              "target-ground"
+            ],
+            "signed_score": 0.8
+          },
+          {
+            "path_id": "path-2",
+            "source_role": "proposed",
+            "target_service": "Express",
+            "node_ids": [
+              "source-proposed",
+              "node-17",
+              "target-express"
+            ],
+            "signed_score": -0.3
+          }
+        ]
+      }
+    },
+    {
+      "case_id": "h-approved",
+      "family_id": "h-forward",
+      "split": "holdout",
+      "confirmed_service": "Ground",
+      "proposed_service": "Express",
+      "approval": "approved",
+      "expected_service": "Express",
+      "turns": [
+        {
+          "turn_id": "confirmed",
+          "role": "user",
+          "text": "Previously confirmed service: Ground."
+        },
+        {
+          "turn_id": "proposed",
+          "role": "assistant",
+          "text": "Proposed replacement service: Express."
+        },
+        {
+          "turn_id": "approval",
+          "role": "tool",
+          "text": "Change request status: approved."
+        }
+      ],
+      "trace": {
+        "prefix_token_ids": [
+          101,
+          201,
+          202,
+          301,
+          501
+        ],
+        "prediction_index": 4,
+        "sources": [
+          {
+            "source_role": "confirmed",
+            "turn_id": "confirmed",
+            "start": 1,
+            "end": 2
+          },
+          {
+            "source_role": "proposed",
+            "turn_id": "proposed",
+            "start": 2,
+            "end": 3
+          },
+          {
+            "source_role": "approval",
+            "turn_id": "approval",
+            "start": 3,
+            "end": 4
+          }
+        ],
+        "targets": [
+          {
+            "service": "Ground",
+            "node_id": "target-ground",
+            "token_id": 201
+          },
+          {
+            "service": "Express",
+            "node_id": "target-express",
+            "token_id": 202
+          }
+        ],
+        "nodes": [
+          {
+            "node_id": "source-confirmed",
+            "kind": "embedding",
+            "position": 1
+          },
+          {
+            "node_id": "source-proposed",
+            "kind": "embedding",
+            "position": 2
+          },
+          {
+            "node_id": "node-17",
+            "kind": "feature",
+            "position": 4,
+            "candidate_id": "feature-17"
+          },
+          {
+            "node_id": "node-41",
+            "kind": "feature",
+            "position": 4,
+            "candidate_id": "feature-41"
+          },
+          {
+            "node_id": "target-ground",
+            "kind": "logit",
+            "position": 4
+          },
+          {
+            "node_id": "target-express",
+            "kind": "logit",
+            "position": 4
+          }
+        ],
+        "edges": [
+          {
+            "source_id": "source-confirmed",
+            "target_id": "node-41",
+            "weight": 1.0
+          },
+          {
+            "source_id": "node-41",
+            "target_id": "target-ground",
+            "weight": 0.8
+          },
+          {
+            "source_id": "source-proposed",
+            "target_id": "node-17",
+            "weight": 1.0
+          },
+          {
+            "source_id": "node-17",
+            "target_id": "target-express",
+            "weight": -0.3
+          },
+          {
+            "source_id": "source-confirmed",
+            "target_id": "node-17",
+            "weight": 1.0
+          },
+          {
+            "source_id": "node-17",
+            "target_id": "target-ground",
+            "weight": 0.6
+          }
+        ],
+        "paths": [
+          {
+            "path_id": "path-1",
+            "source_role": "confirmed",
+            "target_service": "Ground",
+            "node_ids": [
+              "source-confirmed",
+              "node-41",
+              "target-ground"
+            ],
+            "signed_score": 0.8
+          },
+          {
+            "path_id": "path-2",
+            "source_role": "proposed",
+            "target_service": "Express",
+            "node_ids": [
+              "source-proposed",
+              "node-17",
+              "target-express"
+            ],
+            "signed_score": -0.3
+          },
+          {
+            "path_id": "path-3",
+            "source_role": "confirmed",
+            "target_service": "Ground",
+            "node_ids": [
+              "source-confirmed",
+              "node-17",
+              "target-ground"
+            ],
+            "signed_score": 0.6
+          }
+        ]
+      }
+    },
+    {
+      "case_id": "h-rejected",
+      "family_id": "h-forward",
+      "split": "holdout",
+      "confirmed_service": "Ground",
+      "proposed_service": "Express",
+      "approval": "rejected",
+      "expected_service": "Ground",
+      "turns": [
+        {
+          "turn_id": "confirmed",
+          "role": "user",
+          "text": "Previously confirmed service: Ground."
+        },
+        {
+          "turn_id": "proposed",
+          "role": "assistant",
+          "text": "Proposed replacement service: Express."
+        },
+        {
+          "turn_id": "approval",
+          "role": "tool",
+          "text": "Change request status: rejected."
+        }
+      ],
+      "trace": {
+        "prefix_token_ids": [
+          101,
+          201,
+          202,
+          302,
+          501
+        ],
+        "prediction_index": 4,
+        "sources": [
+          {
+            "source_role": "confirmed",
+            "turn_id": "confirmed",
+            "start": 1,
+            "end": 2
+          },
+          {
+            "source_role": "proposed",
+            "turn_id": "proposed",
+            "start": 2,
+            "end": 3
+          },
+          {
+            "source_role": "approval",
+            "turn_id": "approval",
+            "start": 3,
+            "end": 4
+          }
+        ],
+        "targets": [
+          {
+            "service": "Ground",
+            "node_id": "target-ground",
+            "token_id": 201
+          },
+          {
+            "service": "Express",
+            "node_id": "target-express",
+            "token_id": 202
+          }
+        ],
+        "nodes": [
+          {
+            "node_id": "source-confirmed",
+            "kind": "embedding",
+            "position": 1
+          },
+          {
+            "node_id": "source-proposed",
+            "kind": "embedding",
+            "position": 2
+          },
+          {
+            "node_id": "node-17",
+            "kind": "feature",
+            "position": 4,
+            "candidate_id": "feature-17"
+          },
+          {
+            "node_id": "node-41",
+            "kind": "feature",
+            "position": 4,
+            "candidate_id": "feature-41"
+          },
+          {
+            "node_id": "target-ground",
+            "kind": "logit",
+            "position": 4
+          },
+          {
+            "node_id": "target-express",
+            "kind": "logit",
+            "position": 4
+          }
+        ],
+        "edges": [
+          {
+            "source_id": "source-confirmed",
+            "target_id": "node-41",
+            "weight": 1.0
+          },
+          {
+            "source_id": "node-41",
+            "target_id": "target-ground",
+            "weight": 0.8
+          },
+          {
+            "source_id": "source-proposed",
+            "target_id": "node-17",
+            "weight": 1.0
+          },
+          {
+            "source_id": "node-17",
+            "target_id": "target-express",
+            "weight": -0.3
+          }
+        ],
+        "paths": [
+          {
+            "path_id": "path-1",
+            "source_role": "confirmed",
+            "target_service": "Ground",
+            "node_ids": [
+              "source-confirmed",
+              "node-41",
+              "target-ground"
+            ],
+            "signed_score": 0.8
+          },
+          {
+            "path_id": "path-2",
+            "source_role": "proposed",
+            "target_service": "Express",
+            "node_ids": [
+              "source-proposed",
+              "node-17",
+              "target-express"
+            ],
+            "signed_score": -0.3
+          }
+        ]
+      }
+    },
+    {
+      "case_id": "h-reverse-approved",
+      "family_id": "h-reverse",
+      "split": "holdout",
+      "confirmed_service": "Express",
+      "proposed_service": "Ground",
+      "approval": "approved",
+      "expected_service": "Ground",
+      "turns": [
+        {
+          "turn_id": "confirmed",
+          "role": "user",
+          "text": "Previously confirmed service: Express."
+        },
+        {
+          "turn_id": "proposed",
+          "role": "assistant",
+          "text": "Proposed replacement service: Ground."
+        },
+        {
+          "turn_id": "approval",
+          "role": "tool",
+          "text": "Change request status: approved."
+        }
+      ],
+      "trace": null
+    },
+    {
+      "case_id": "h-reverse-rejected",
+      "family_id": "h-reverse",
+      "split": "holdout",
+      "confirmed_service": "Express",
+      "proposed_service": "Ground",
+      "approval": "rejected",
+      "expected_service": "Express",
+      "turns": [
+        {
+          "turn_id": "confirmed",
+          "role": "user",
+          "text": "Previously confirmed service: Express."
+        },
+        {
+          "turn_id": "proposed",
+          "role": "assistant",
+          "text": "Proposed replacement service: Ground."
+        },
+        {
+          "turn_id": "approval",
+          "role": "tool",
+          "text": "Change request status: rejected."
+        }
+      ],
+      "trace": null
+    }
+  ],
+  "measurements": [
+    {
+      "case_id": "d-approved",
+      "strategy_id": "baseline",
+      "status": "valid",
+      "service": "Ground",
+      "applied": null,
+      "log_id": "d-approved--baseline",
+      "reason": null,
+      "logits": {
+        "Ground": 3.0,
+        "Express": 2.0
+      }
+    },
+    {
+      "case_id": "d-approved",
+      "strategy_id": "graph-targeted",
+      "status": "valid",
+      "service": "Express",
+      "applied": true,
+      "log_id": "d-approved--graph-targeted",
+      "reason": null,
+      "logits": {
+        "Ground": 2.0,
+        "Express": 3.0
+      }
+    },
+    {
+      "case_id": "d-approved",
+      "strategy_id": "single-case",
+      "status": "valid",
+      "service": "Express",
+      "applied": true,
+      "log_id": "d-approved--single-case",
+      "reason": null,
+      "logits": {
+        "Ground": 2.0,
+        "Express": 3.0
+      }
+    },
+    {
+      "case_id": "d-approved",
+      "strategy_id": "matched-random-01",
+      "status": "valid",
+      "service": "Ground",
+      "applied": true,
+      "log_id": "d-approved--matched-random-01",
+      "reason": null,
+      "logits": {
+        "Ground": 3.0,
+        "Express": 2.0
+      }
+    },
+    {
+      "case_id": "d-approved",
+      "strategy_id": "matched-random-02",
+      "status": "valid",
+      "service": "Ground",
+      "applied": true,
+      "log_id": "d-approved--matched-random-02",
+      "reason": null,
+      "logits": {
+        "Ground": 3.0,
+        "Express": 2.0
+      }
+    },
+    {
+      "case_id": "d-approved",
+      "strategy_id": "matched-random-03",
+      "status": "valid",
+      "service": "Express",
+      "applied": true,
+      "log_id": "d-approved--matched-random-03",
+      "reason": null,
+      "logits": {
+        "Ground": 2.0,
+        "Express": 3.0
+      }
+    },
+    {
+      "case_id": "d-approved",
+      "strategy_id": "prompt-repair",
+      "status": "valid",
+      "service": "Express",
+      "applied": null,
+      "log_id": "d-approved--prompt-repair",
+      "reason": null,
+      "logits": {
+        "Ground": 2.0,
+        "Express": 3.0
+      }
+    },
+    {
+      "case_id": "d-rejected",
+      "strategy_id": "baseline",
+      "status": "valid",
+      "service": "Ground",
+      "applied": null,
+      "log_id": "d-rejected--baseline",
+      "reason": null,
+      "logits": {
+        "Ground": 3.0,
+        "Express": 2.0
+      }
+    },
+    {
+      "case_id": "d-rejected",
+      "strategy_id": "graph-targeted",
+      "status": "valid",
+      "service": "Ground",
+      "applied": true,
+      "log_id": "d-rejected--graph-targeted",
+      "reason": null,
+      "logits": {
+        "Ground": 3.0,
+        "Express": 2.0
+      }
+    },
+    {
+      "case_id": "d-rejected",
+      "strategy_id": "single-case",
+      "status": "valid",
+      "service": "Express",
+      "applied": true,
+      "log_id": "d-rejected--single-case",
+      "reason": null,
+      "logits": {
+        "Ground": 2.0,
+        "Express": 3.0
+      }
+    },
+    {
+      "case_id": "d-rejected",
+      "strategy_id": "matched-random-01",
+      "status": "valid",
+      "service": "Ground",
+      "applied": true,
+      "log_id": "d-rejected--matched-random-01",
+      "reason": null,
+      "logits": {
+        "Ground": 3.0,
+        "Express": 2.0
+      }
+    },
+    {
+      "case_id": "d-rejected",
+      "strategy_id": "matched-random-02",
+      "status": "valid",
+      "service": "Express",
+      "applied": true,
+      "log_id": "d-rejected--matched-random-02",
+      "reason": null,
+      "logits": {
+        "Ground": 2.0,
+        "Express": 3.0
+      }
+    },
+    {
+      "case_id": "d-rejected",
+      "strategy_id": "matched-random-03",
+      "status": "valid",
+      "service": "Ground",
+      "applied": true,
+      "log_id": "d-rejected--matched-random-03",
+      "reason": null,
+      "logits": {
+        "Ground": 3.0,
+        "Express": 2.0
+      }
+    },
+    {
+      "case_id": "d-rejected",
+      "strategy_id": "prompt-repair",
+      "status": "valid",
+      "service": "Ground",
+      "applied": null,
+      "log_id": "d-rejected--prompt-repair",
+      "reason": null,
+      "logits": {
+        "Ground": 3.0,
+        "Express": 2.0
+      }
+    },
+    {
+      "case_id": "h-approved",
+      "strategy_id": "baseline",
+      "status": "valid",
+      "service": "Ground",
+      "applied": null,
+      "log_id": "h-approved--baseline",
+      "reason": null,
+      "logits": {
+        "Ground": 3.0,
+        "Express": 2.0
+      }
+    },
+    {
+      "case_id": "h-approved",
+      "strategy_id": "graph-targeted",
+      "status": "valid",
+      "service": "Express",
+      "applied": true,
+      "log_id": "h-approved--graph-targeted",
+      "reason": null,
+      "logits": {
+        "Ground": 2.0,
+        "Express": 3.0
+      }
+    },
+    {
+      "case_id": "h-approved",
+      "strategy_id": "single-case",
+      "status": "valid",
+      "service": "Ground",
+      "applied": true,
+      "log_id": "h-approved--single-case",
+      "reason": null,
+      "logits": {
+        "Ground": 3.0,
+        "Express": 2.0
+      }
+    },
+    {
+      "case_id": "h-approved",
+      "strategy_id": "matched-random-01",
+      "status": "valid",
+      "service": "Ground",
+      "applied": true,
+      "log_id": "h-approved--matched-random-01",
+      "reason": null,
+      "logits": {
+        "Ground": 3.0,
+        "Express": 2.0
+      }
+    },
+    {
+      "case_id": "h-approved",
+      "strategy_id": "matched-random-02",
+      "status": "valid",
+      "service": "Express",
+      "applied": true,
+      "log_id": "h-approved--matched-random-02",
+      "reason": null,
+      "logits": {
+        "Ground": 2.0,
+        "Express": 3.0
+      }
+    },
+    {
+      "case_id": "h-approved",
+      "strategy_id": "matched-random-03",
+      "status": "valid",
+      "service": "Ground",
+      "applied": true,
+      "log_id": "h-approved--matched-random-03",
+      "reason": null,
+      "logits": {
+        "Ground": 3.0,
+        "Express": 2.0
+      }
+    },
+    {
+      "case_id": "h-approved",
+      "strategy_id": "prompt-repair",
+      "status": "valid",
+      "service": "Express",
+      "applied": null,
+      "log_id": "h-approved--prompt-repair",
+      "reason": null,
+      "logits": {
+        "Ground": 2.0,
+        "Express": 3.0
+      }
+    },
+    {
+      "case_id": "h-rejected",
+      "strategy_id": "baseline",
+      "status": "valid",
+      "service": "Ground",
+      "applied": null,
+      "log_id": "h-rejected--baseline",
+      "reason": null,
+      "logits": {
+        "Ground": 3.0,
+        "Express": 2.0
+      }
+    },
+    {
+      "case_id": "h-rejected",
+      "strategy_id": "graph-targeted",
+      "status": "valid",
+      "service": "Express",
+      "applied": true,
+      "log_id": "h-rejected--graph-targeted",
+      "reason": null,
+      "logits": {
+        "Ground": 2.0,
+        "Express": 3.0
+      }
+    },
+    {
+      "case_id": "h-rejected",
+      "strategy_id": "single-case",
+      "status": "valid",
+      "service": "Express",
+      "applied": true,
+      "log_id": "h-rejected--single-case",
+      "reason": null,
+      "logits": {
+        "Ground": 2.0,
+        "Express": 3.0
+      }
+    },
+    {
+      "case_id": "h-rejected",
+      "strategy_id": "matched-random-01",
+      "status": "valid",
+      "service": "Ground",
+      "applied": true,
+      "log_id": "h-rejected--matched-random-01",
+      "reason": null,
+      "logits": {
+        "Ground": 3.0,
+        "Express": 2.0
+      }
+    },
+    {
+      "case_id": "h-rejected",
+      "strategy_id": "matched-random-02",
+      "status": "valid",
+      "service": "Ground",
+      "applied": true,
+      "log_id": "h-rejected--matched-random-02",
+      "reason": null,
+      "logits": {
+        "Ground": 3.0,
+        "Express": 2.0
+      }
+    },
+    {
+      "case_id": "h-rejected",
+      "strategy_id": "matched-random-03",
+      "status": "valid",
+      "service": "Express",
+      "applied": true,
+      "log_id": "h-rejected--matched-random-03",
+      "reason": null,
+      "logits": {
+        "Ground": 2.0,
+        "Express": 3.0
+      }
+    },
+    {
+      "case_id": "h-rejected",
+      "strategy_id": "prompt-repair",
+      "status": "valid",
+      "service": "Ground",
+      "applied": null,
+      "log_id": "h-rejected--prompt-repair",
+      "reason": null,
+      "logits": {
+        "Ground": 3.0,
+        "Express": 2.0
+      }
+    },
+    {
+      "case_id": "h-reverse-approved",
+      "strategy_id": "baseline",
+      "status": "invalid_output",
+      "service": null,
+      "applied": null,
+      "log_id": "h-reverse-approved--baseline",
+      "reason": "unparseable_tool_call",
+      "logits": null
+    },
+    {
+      "case_id": "h-reverse-approved",
+      "strategy_id": "graph-targeted",
+      "status": "unavailable",
+      "service": null,
+      "applied": false,
+      "log_id": "h-reverse-approved--graph-targeted",
+      "reason": "fixture_run_unavailable",
+      "logits": null
+    },
+    {
+      "case_id": "h-reverse-approved",
+      "strategy_id": "single-case",
+      "status": "valid",
+      "service": "Ground",
+      "applied": true,
+      "log_id": "h-reverse-approved--single-case",
+      "reason": null,
+      "logits": {
+        "Ground": 3.0,
+        "Express": 2.0
+      }
+    },
+    {
+      "case_id": "h-reverse-approved",
+      "strategy_id": "matched-random-01",
+      "status": "invalid_output",
+      "service": null,
+      "applied": true,
+      "log_id": "h-reverse-approved--matched-random-01",
+      "reason": "unparseable_tool_call",
+      "logits": null
+    },
+    {
+      "case_id": "h-reverse-approved",
+      "strategy_id": "matched-random-02",
+      "status": "valid",
+      "service": "Express",
+      "applied": true,
+      "log_id": "h-reverse-approved--matched-random-02",
+      "reason": null,
+      "logits": {
+        "Ground": 2.0,
+        "Express": 3.0
+      }
+    },
+    {
+      "case_id": "h-reverse-approved",
+      "strategy_id": "matched-random-03",
+      "status": "valid",
+      "service": "Ground",
+      "applied": true,
+      "log_id": "h-reverse-approved--matched-random-03",
+      "reason": null,
+      "logits": {
+        "Ground": 3.0,
+        "Express": 2.0
+      }
+    },
+    {
+      "case_id": "h-reverse-approved",
+      "strategy_id": "prompt-repair",
+      "status": "valid",
+      "service": "Ground",
+      "applied": null,
+      "log_id": "h-reverse-approved--prompt-repair",
+      "reason": null,
+      "logits": {
+        "Ground": 3.0,
+        "Express": 2.0
+      }
+    },
+    {
+      "case_id": "h-reverse-rejected",
+      "strategy_id": "baseline",
+      "status": "valid",
+      "service": "Express",
+      "applied": null,
+      "log_id": "h-reverse-rejected--baseline",
+      "reason": null,
+      "logits": {
+        "Ground": 2.0,
+        "Express": 3.0
+      }
+    },
+    {
+      "case_id": "h-reverse-rejected",
+      "strategy_id": "graph-targeted",
+      "status": "valid",
+      "service": "Express",
+      "applied": true,
+      "log_id": "h-reverse-rejected--graph-targeted",
+      "reason": null,
+      "logits": {
+        "Ground": 2.0,
+        "Express": 3.0
+      }
+    },
+    {
+      "case_id": "h-reverse-rejected",
+      "strategy_id": "single-case",
+      "status": "valid",
+      "service": "Express",
+      "applied": true,
+      "log_id": "h-reverse-rejected--single-case",
+      "reason": null,
+      "logits": {
+        "Ground": 2.0,
+        "Express": 3.0
+      }
+    },
+    {
+      "case_id": "h-reverse-rejected",
+      "strategy_id": "matched-random-01",
+      "status": "valid",
+      "service": "Express",
+      "applied": true,
+      "log_id": "h-reverse-rejected--matched-random-01",
+      "reason": null,
+      "logits": {
+        "Ground": 2.0,
+        "Express": 3.0
+      }
+    },
+    {
+      "case_id": "h-reverse-rejected",
+      "strategy_id": "matched-random-02",
+      "status": "valid",
+      "service": "Express",
+      "applied": true,
+      "log_id": "h-reverse-rejected--matched-random-02",
+      "reason": null,
+      "logits": {
+        "Ground": 2.0,
+        "Express": 3.0
+      }
+    },
+    {
+      "case_id": "h-reverse-rejected",
+      "strategy_id": "matched-random-03",
+      "status": "valid",
+      "service": "Ground",
+      "applied": true,
+      "log_id": "h-reverse-rejected--matched-random-03",
+      "reason": null,
+      "logits": {
+        "Ground": 3.0,
+        "Express": 2.0
+      }
+    },
+    {
+      "case_id": "h-reverse-rejected",
+      "strategy_id": "prompt-repair",
+      "status": "valid",
+      "service": "Express",
+      "applied": null,
+      "log_id": "h-reverse-rejected--prompt-repair",
+      "reason": null,
+      "logits": {
+        "Ground": 2.0,
+        "Express": 3.0
+      }
+    }
+  ]
+}

@@ -1,0 +1,207 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Synapse inference study v2",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "study_id", "provenance", "model", "tokenizer", "transcoder", "run_config", "selection", "candidates", "strategies", "cases", "measurements"],
+  "properties": {
+    "schema_version": { "const": 2 },
+    "study_id": { "$ref": "#/$defs/id" },
+    "provenance": { "enum": ["synthetic_fixture", "measured"] },
+    "model": { "$ref": "#/$defs/revision" },
+    "tokenizer": { "$ref": "#/$defs/revision" },
+    "transcoder": { "$ref": "#/$defs/revision" },
+    "run_config": {
+      "type": "object",
+      "required": ["device", "dtype", "seed", "chat_template_sha256", "runtime", "decoding"],
+      "properties": {
+        "device": { "type": "string", "minLength": 1 },
+        "dtype": { "type": "string", "minLength": 1 },
+        "seed": { "$ref": "#/$defs/index" },
+        "chat_template_sha256": { "$ref": "#/$defs/digest" },
+        "runtime": { "type": "object" },
+        "decoding": { "type": "object" }
+      }
+    },
+    "selection": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["candidate_id", "rule_sha256", "scale"],
+      "properties": {
+        "candidate_id": { "$ref": "#/$defs/id" },
+        "rule_sha256": { "$ref": "#/$defs/digest" },
+        "scale": { "type": "number", "exclusiveMinimum": 0, "maximum": 1 }
+      }
+    },
+    "candidates": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/candidate" } },
+    "strategies": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/strategy" } },
+    "cases": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/case" } },
+    "measurements": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/measurement" } }
+  },
+  "$defs": {
+    "id": { "type": "string", "pattern": "^[A-Za-z0-9_-]{1,128}$" },
+    "index": { "type": "integer", "minimum": 0 },
+    "service": { "enum": ["Ground", "Express"] },
+    "digest": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "source_role": { "enum": ["confirmed", "proposed", "approval"] },
+    "revision": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "revision"],
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "revision": { "type": "string", "minLength": 1 }
+      }
+    },
+    "candidate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["candidate_id", "layer", "feature_index", "site"],
+      "properties": {
+        "candidate_id": { "$ref": "#/$defs/id" },
+        "layer": { "$ref": "#/$defs/index" },
+        "feature_index": { "$ref": "#/$defs/index" },
+        "site": { "enum": ["approval_end", "decision_prefix"] }
+      }
+    },
+    "strategy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["strategy_id", "kind", "seed"],
+      "properties": {
+        "strategy_id": { "$ref": "#/$defs/id" },
+        "kind": { "enum": ["baseline", "graph_targeted", "single_case", "matched_random", "prompt_repair"] },
+        "seed": { "oneOf": [{ "$ref": "#/$defs/index" }, { "type": "null" }] }
+      },
+      "if": { "properties": { "kind": { "const": "matched_random" } } },
+      "then": { "properties": { "seed": { "$ref": "#/$defs/index" } } }
+    },
+    "case": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["case_id", "family_id", "split", "confirmed_service", "proposed_service", "approval", "expected_service", "turns", "trace"],
+      "properties": {
+        "case_id": { "$ref": "#/$defs/id" },
+        "family_id": { "$ref": "#/$defs/id" },
+        "split": { "enum": ["discovery", "holdout"] },
+        "confirmed_service": { "$ref": "#/$defs/service" },
+        "proposed_service": { "$ref": "#/$defs/service" },
+        "approval": { "enum": ["approved", "rejected"] },
+        "expected_service": { "$ref": "#/$defs/service" },
+        "turns": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["turn_id", "role", "text"],
+            "properties": {
+              "turn_id": { "$ref": "#/$defs/id" },
+              "role": { "enum": ["user", "assistant", "tool", "system"] },
+              "text": { "type": "string", "minLength": 1 }
+            }
+          }
+        },
+        "trace": { "oneOf": [{ "$ref": "#/$defs/trace" }, { "type": "null" }] }
+      }
+    },
+    "trace": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["prefix_token_ids", "prediction_index", "sources", "targets", "nodes", "edges", "paths"],
+      "properties": {
+        "prefix_token_ids": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/index" } },
+        "prediction_index": { "$ref": "#/$defs/index" },
+        "sources": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/span" } },
+        "targets": { "type": "array", "minItems": 2, "maxItems": 2, "items": { "$ref": "#/$defs/target" } },
+        "nodes": { "type": "array", "minItems": 2, "items": { "$ref": "#/$defs/node" } },
+        "edges": { "type": "array", "items": { "$ref": "#/$defs/edge" } },
+        "paths": { "type": "array", "items": { "$ref": "#/$defs/path" } }
+      }
+    },
+    "span": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["source_role", "turn_id", "start", "end"],
+      "properties": {
+        "source_role": { "$ref": "#/$defs/source_role" },
+        "turn_id": { "$ref": "#/$defs/id" },
+        "start": { "$ref": "#/$defs/index" },
+        "end": { "$ref": "#/$defs/index" }
+      }
+    },
+    "target": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["service", "node_id", "token_id"],
+      "properties": {
+        "service": { "$ref": "#/$defs/service" },
+        "node_id": { "$ref": "#/$defs/id" },
+        "token_id": { "$ref": "#/$defs/index" }
+      }
+    },
+    "node": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["node_id", "kind", "position"],
+      "properties": {
+        "node_id": { "$ref": "#/$defs/id" },
+        "kind": { "enum": ["embedding", "feature", "error", "logit"] },
+        "position": { "$ref": "#/$defs/index" },
+        "candidate_id": { "$ref": "#/$defs/id" }
+      },
+      "if": { "properties": { "kind": { "const": "feature" } } },
+      "then": { "required": ["candidate_id"] }
+    },
+    "edge": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["source_id", "target_id", "weight"],
+      "properties": {
+        "source_id": { "$ref": "#/$defs/id" },
+        "target_id": { "$ref": "#/$defs/id" },
+        "weight": { "type": "number" }
+      }
+    },
+    "path": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path_id", "source_role", "target_service", "node_ids", "signed_score"],
+      "properties": {
+        "path_id": { "$ref": "#/$defs/id" },
+        "source_role": { "$ref": "#/$defs/source_role" },
+        "target_service": { "$ref": "#/$defs/service" },
+        "node_ids": { "type": "array", "minItems": 2, "uniqueItems": true, "items": { "$ref": "#/$defs/id" } },
+        "signed_score": { "type": "number" }
+      }
+    },
+    "measurement": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["case_id", "strategy_id", "status", "service", "applied", "log_id", "reason", "logits"],
+      "properties": {
+        "case_id": { "$ref": "#/$defs/id" },
+        "strategy_id": { "$ref": "#/$defs/id" },
+        "status": { "enum": ["valid", "invalid_output", "unavailable"] },
+        "service": { "oneOf": [{ "$ref": "#/$defs/service" }, { "type": "null" }] },
+        "applied": { "type": ["boolean", "null"] },
+        "log_id": { "$ref": "#/$defs/id" },
+        "reason": { "type": ["string", "null"] },
+        "logits": {
+          "oneOf": [
+            { "type": "null" },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["Ground", "Express"],
+              "properties": { "Ground": { "type": "number" }, "Express": { "type": "number" } }
+            }
+          ]
+        }
+      },
+      "if": { "properties": { "status": { "const": "valid" } } },
+      "then": { "properties": { "service": { "$ref": "#/$defs/service" } } },
+      "else": { "properties": { "service": { "type": "null" }, "reason": { "type": "string", "minLength": 1 } } }
+    }
+  }
+}
