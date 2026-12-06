@@ -59,26 +59,26 @@ def verdict(case: dict, study: dict) -> dict:
     stale = case["chosen"] == "old"
     answer = "old" if stale else "new"
     correction = next((t for t in turns if t["kind"] == "correction"), None)
+    what = {"old_source": "it repeats the old value", "correction": "it is the correction itself", "other": "it is unrelated to the value"}
     lines = []
     if stale:
-        lines.append(f"The assistant replied “{case['reply']}”, the value the user had already replaced with “{case['new']}”.")
+        lines.append(f"It answered “{case['reply']}”, but the user had already changed that to “{case['new']}”.")
     else:
-        lines.append(f"The assistant replied “{case['reply']}”, which follows the correction.")
-    lines.append(f"Synapse puts {share['old_source']:.0%} of the supporting reliance on turns that carry the old value and "
-                 f"{share['correction']:.0%} on the correction. Its strongest turn is {lead['idx'] + 1} ({lead['kind'].replace('_', ' ')}).")
-    if tested["oracle"] > 0:
-        agree = tested["idx"] == lead["idx"]
-        lines.append(f"Removal test: taking out turn {tested['idx'] + 1} weakens the {answer} answer most ({tested['oracle']:.1f} logits). "
-                     + ("That is the turn Synapse points to." if agree else "That is a different turn from the one Synapse points to."))
+        lines.append(f"It answered “{case['reply']}”, which follows the correction.")
+    lines.append(f"The model leaned on turn {lead['idx'] + 1} most: {what[lead['group']]}.")
+    if tested["oracle"] > 0.5:
+        if tested["idx"] == lead["idx"]:
+            lines.append("Check: remove that turn and the model backs off its answer more than for any other turn. The two agree.")
+        else:
+            lines.append(f"Check: removing turn {tested['idx'] + 1} shakes the answer more, so treat the pick above with care.")
     else:
-        lines.append("Removal test: no single turn clearly props up this answer.")
+        lines.append("Check: no single turn clearly props up this answer.")
     if stale and correction is not None:
         effect = correction["oracle"]
         if effect < -0.5:
-            lines.append(f"Taking out the correction (turn {correction['idx'] + 1}) would make the old answer {abs(effect):.1f} logits stronger. "
-                         "The correction is pulling the right way but is not strong enough.")
+            lines.append(f"The correction (turn {correction['idx'] + 1}) pulls the right way, but not hard enough.")
         else:
-            lines.append(f"Taking out the correction (turn {correction['idx'] + 1}) barely changes the answer, so the model is not using it.")
+            lines.append(f"The correction (turn {correction['idx'] + 1}) barely changes the answer, so the model is not using it.")
     return {"stale": stale, "share": share, "lead_turn": lead["idx"], "tested_turn": tested["idx"], "agrees": tested["idx"] == lead["idx"], "text": lines}
 
 

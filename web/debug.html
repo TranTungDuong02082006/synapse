@@ -20,8 +20,8 @@
   </header>
   <main class="debug">
     <section class="intro">
-      <h1>Why did the assistant keep using the old answer?</h1>
-      <p>A user corrects a fact. The assistant still replies with the old one. Synapse reads the model's internal attribution graph to show which turn drove the reply, checks that against what happens when each turn is removed, and reports which fix actually worked on similar conversations.</p>
+      <h1>Why did the assistant keep the old answer?</h1>
+      <p>A user corrects something, and the assistant carries on with the old value. Pick a failing conversation to see which turn misled it, and which fix worked.</p>
       <ul id="headline" class="headline" aria-label="Study headline numbers"><li>Loading the study…</li></ul>
     </section>
 
@@ -39,15 +39,20 @@
         <article class="case" aria-live="polite">
           <header class="case-head">
             <div><h2 id="case-title">Choose a conversation</h2><p id="case-sub"></p></div>
-            <label class="method">Attribution shown<select id="method"></select></label>
+            <label class="method">Rank turns by<select id="method"></select></label>
           </header>
-          <p id="legend" class="legend" hidden><span><i class="bar-swatch support"></i>Reliance on this turn</span><span><i class="bar-swatch effect"></i>Answer shift when the turn is removed</span></p>
+          <div id="map-wrap" class="map-wrap" hidden>
+            <canvas id="map" role="img" aria-label="Influence map"></canvas>
+            <div id="map-tip" class="map-tip" hidden></div>
+            <p class="map-key"><span><i class="key-line"></i>Pushes toward the answer given</span><span><i class="key-line against"></i>Pushes against it</span><span>Thicker means stronger</span></p>
+          </div>
+          <p id="legend" class="legend" hidden><span><i class="bar-swatch support"></i>How much the model leaned on it</span><span><i class="bar-swatch effect"></i>What happens to the answer if it is removed</span></p>
           <ol id="turns" class="turns"></ol>
         </article>
         <aside class="verdict" aria-label="Diagnosis and fixes">
-          <section id="diagnosis" hidden><h2>What Synapse found</h2><div id="diagnosis-text"></div></section>
-          <section id="fixes" hidden><h2>What fixed it</h2><p class="note" id="fix-note"></p><ul id="fix-list" class="fix-list"></ul></section>
-          <section id="similar" hidden><h2>Similar failures in Relate</h2><p class="note">Other stale conversations that share supporting model features with this one, and what repaired them.</p><ul id="similar-list" class="similar-list"></ul><ul id="similar-fixes" class="fix-list"></ul></section>
+          <section id="diagnosis" hidden><h2>What went wrong</h2><div id="diagnosis-text"></div></section>
+          <section id="fixes" hidden><h2>What fixes it</h2><p class="note" id="fix-note"></p><ul id="fix-list" class="fix-list"></ul></section>
+          <section id="similar" hidden><h2>Similar failures</h2><p class="note">Found with Relate: other failing conversations that light up the same internal signals, and what repaired them.</p><ul id="similar-list" class="similar-list"></ul><ul id="similar-fixes" class="fix-list"></ul></section>
           <section id="features" hidden><h2>Features behind the lead turn</h2><p class="note">Transcoder features with the most influence on the answer margin. Labels are positions in the model, not verified meanings.</p><ul id="feature-list" class="feature-list"></ul></section>
         </aside>
       </div>
@@ -61,6 +66,6 @@
       <div id="mechanism"></div>
     </section>
   </main>
-  <footer class="debug-foot"><a class="quiet-link" href="/analyze.html">Live token tracer (needs a GPU worker)</a><a class="quiet-link" href="/timeline.html">Earlier exploration: Update Timeline</a></footer>
+  <footer class="debug-foot"><a class="quiet-link" href="/analyze.html">Live token tracer (needs a GPU)</a><a class="quiet-link" href="/timeline.html">Earlier prototype</a></footer>
 </body>
 </html>

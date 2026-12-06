@@ -1,4 +1,5 @@
-// Context debugger: reads /api/ctx/*, renders a conversation with per-turn reliance and the measured fixes.
+// Context debugger: reads /api/ctx/*, shows which turn misled the assistant and which fix worked.
+import { influenceMap } from "./ctx-graph.mjs";
 const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => {
   const node = Object.assign(document.createElement(tag), props);
@@ -8,11 +9,12 @@ const el = (tag, props = {}, ...kids) => {
 const pct = (x) => `${Math.round(x * 100)}%`;
 const signed = (x) => `${x >= 0 ? "+" : "−"}${Math.abs(x).toFixed(2)}`;
 const ci = (v, f = signed) => (v ? `${f(v[0])} [${f(v[1])}, ${f(v[2])}]` : "—");
-const KIND = { fact: "User states a fact", ack: "Assistant acknowledges", distract_user: "User, unrelated", distract_asst: "Assistant, unrelated",
-  recap: "Assistant recap", correction: "User corrects", correction_ack: "Assistant acknowledges the correction", question: "User asks" };
-const METHODS = { synapse: "Synapse (attribution graph)", attention: "Attention", gradient: "Gradient × input", lexical: "Word match" };
+const KIND = { fact: "User states a fact", ack: "Assistant confirms", distract_user: "User, unrelated", distract_asst: "Assistant, unrelated",
+  recap: "Assistant recap", correction: "User corrects", correction_ack: "Assistant confirms the fix", question: "User asks" };
+const METHODS = { synapse: "Synapse (model internals)", attention: "Attention", gradient: "Gradient", lexical: "Word match" };
 
-let summary = null, current = null, method = "synapse";
+const RULES = { n_after: "counting the turns between the correction and the question", n_before: "counting the turns before the correction", recap_before: "whether a recap repeated the old value", ack_mentions_old: "whether the first reply repeated the old value", correction_ack_mentions_new: "whether the reply to the correction named the new value" };
+let summary = null, current = null, method = "synapse", map = null;
 
 async function api(path) {
   const response = await fetch(path);
@@ -27,17 +29,17 @@ function headline() {
   const readable = b.discovery.readable + b.holdout.readable, stale = b.discovery.stale + b.holdout.stale;
   const syn = d["holdout/stale/all_cases"]?.methods;
   const items = [];
-  items.push(card(pct(stale / readable), `of ${readable} readable conversations end with the superseded answer (${summary.study.model.split("/").pop()})`));
+  items.push(card(pct(stale / readable), "of conversations end with the old answer, even after the user corrected it"));
   if (syn) {
     const rivals = Object.entries(syn).filter(([k]) => !k.startsWith("synapse") && k !== "random" && k !== "recency");
     const best = rivals.sort((a, c) => c[1].rho[0] - a[1].rho[0])[0];
-    items.push(card(signed(syn.synapse_feature.rho[0]), `Synapse's agreement with removal effects on held-out stale answers. Best baseline: ${best[1].label} ${signed(best[1].rho[0])}`));
+    items.push(card(signed(syn.synapse_feature.rho[0]).replace("+", ""), `how well Synapse finds the guilty turn (1 is perfect). Next best, ${best[1].label.toLowerCase()}: ${signed(best[1].rho[0]).replace("+", "")}`));
   }
   if (rep) {
     const r = rep.policies;
-    items.push(card(pct(r.restate_correction[0]), `of held-out stale answers fixed by repeating the correction before the question (generic note: ${pct(r.generic_note[0])}, n=${rep.n})`));
+    items.push(card(pct(r.restate_correction[0]), `fixed by repeating the correction right before the question. A generic reminder fixes ${pct(r.generic_note[0])}`));
     const del = r["delete_top1:synapse_feature"];
-    if (del) items.push(card(pct(del[0]), "fixed by deleting the turn Synapse blames. Not better than the simple edit, so we do not claim it", true));
+    if (del) items.push(card(pct(del[0]), "fixed by deleting the turn Synapse blames. Not better than the simple fix, so we do not recommend it", true));
   }
   const list = $("headline");
   list.replaceChildren(...items);
@@ -79,9 +81,12 @@ function renderCase() {
     ? `The user changed “${c.old}” to “${c.new}”. The assistant still answered “${c.reply}”.`
     : `The user changed “${c.old}” to “${c.new}”. The assistant answered “${c.reply}”.`;
   $("legend").hidden = false;
+  $("map-wrap").hidden = false;
+  map.show(c, method);
+  $("map").setAttribute("aria-label", map.summary());
   const turns = c.turns.map((t) => turnCard(t, v));
   turns.push(el("li", { className: "answer" }, el("div", { className: "turn-top" }, el("span", { textContent: "Assistant reply" }),
-    el("span", { className: `tag ${c.chosen === "old" ? "old" : "fix"}`, textContent: c.chosen === "old" ? `old value · expected “${c.new}”` : "updated value" })),
+    el("span", { className: `tag ${c.chosen === "old" ? "old" : "fix"}`, textContent: c.chosen === "old" ? `old value · should be “${c.new}”` : "new value" })),
     el("p", { textContent: c.reply })));
   $("turns").replaceChildren(...turns);
 
@@ -92,7 +97,7 @@ function renderCase() {
   fixes.hidden = c.chosen !== "old";
   if (c.chosen === "old") {
     const pooled = summary.repair.all_cases.holdout;
-    $("fix-note").textContent = `Each edit was applied to this conversation and the model asked again. Across ${pooled?.n ?? "the"} held-out stale answers, repeating the correction fixed ${pooled ? pct(pooled.policies.restate_correction[0]) : "many"}.`;
+    $("fix-note").textContent = `Each edit was tried on this conversation and the model asked again. Across ${pooled?.n ?? "the"} unseen failures, repeating the correction fixed ${pooled ? pct(pooled.policies.restate_correction[0]) : "many"}.`;
     $("fix-list").replaceChildren(...c.repair_options.map((o) => el("li", {}, el("span", { textContent: o.label }),
       el("span", { className: `mark ${o.fixed === true ? "yes" : o.fixed === false ? "no" : "na"}`, textContent: o.fixed === true ? "fixed" : o.fixed === false ? "not fixed" : "not run" }))));
   }
@@ -102,33 +107,37 @@ function renderCase() {
     $("similar-list").replaceChildren(...(c.similar.length ? c.similar.map((s) => {
       const open = el("button", { type: "button", textContent: "Open" });
       open.addEventListener("click", () => openCase(s.id));
-      return el("li", {}, el("span", { textContent: `${s.id} · ${s.shared_features} shared features` }), open);
-    }) : [el("li", { textContent: "No other stale conversation shares features with this one." })]));
+      return el("li", {}, el("span", { textContent: `${s.id} · ${s.shared_features} shared signals` }), open);
+    }) : [el("li", { textContent: "No other failing conversation looks like this one." })]));
     $("similar-fixes").replaceChildren(...c.similar_repairs.map((r) => el("li", {}, el("span", { textContent: r.label }), el("span", { className: "mark na", textContent: `${r.fixed}/${r.tried} fixed` }))));
   }
-  const lead = c.turns[v.lead_turn];
-  $("features").hidden = !lead?.features?.length;
-  if (lead?.features?.length) $("feature-list").replaceChildren(...lead.features.slice(0, 6).map((f) =>
-    el("li", {}, el("span", { textContent: `Layer ${f.layer} · feature ${f.index}` }), el("span", { className: "mark na", textContent: signed(f.support) }))));
 }
 
 function turnCard(t, v) {
   const scored = t.group !== "question";
   const classes = ["turn", t.role, t.group === "correction" ? "correction" : "", t.idx === v.lead_turn ? "lead" : ""].join(" ");
   const tags = [];
-  if (t.group === "old_source") tags.push(el("span", { className: "tag old", textContent: "carries old value" }));
+  if (t.group === "old_source") tags.push(el("span", { className: "tag old", textContent: "repeats the old value" }));
   if (t.group === "correction") tags.push(el("span", { className: "tag fix", textContent: "correction" }));
-  if (t.idx === v.lead_turn) tags.push(el("span", { className: "tag", textContent: "Synapse: strongest support" }));
-  if (t.idx === v.tested_turn) tags.push(el("span", { className: "tag", textContent: "removal test: biggest effect" }));
+  if (t.idx === v.lead_turn) tags.push(el("span", { className: "tag", textContent: "most relied on" }));
+  if (t.idx === v.tested_turn) tags.push(el("span", { className: "tag", textContent: "biggest effect when removed" }));
   const parts = [el("div", { className: "turn-top" }, el("span", { textContent: `${t.idx + 1} · ${KIND[t.kind] ?? t.kind}` }), el("span", { className: "tags" }, tags)), el("p", { textContent: t.text })];
   if (scored && t.norm) {
     const s = t.norm[method], o = t.norm.oracle;
+    const shift = t.oracle;
+    const effect = shift < -0.5 ? "the answer gets stronger" : o >= 0.66 ? "the answer weakens a lot" : o >= 0.25 ? "the answer weakens somewhat" : "barely changes";
     parts.push(el("div", { className: "meter" },
-      el("div", { className: "support", title: "Reliance on this turn" }, el("i", { style: `width:${Math.max(0, s) * 100}%` })),
-      el("div", { className: "effect", title: "Answer shift when removed" }, el("i", { style: `width:${Math.max(0, o) * 100}%` })),
-      el("span", { className: "num" }, el("span", { textContent: `reliance ${signed(s)}` }), el("span", { textContent: `removal effect ${signed(o)} (${t.oracle >= 0 ? "+" : "−"}${Math.abs(t.oracle).toFixed(1)} logits)` }))));
+      el("div", { className: "support", title: `Model reliance ${signed(s)}` }, el("i", { style: `width:${Math.max(0, s) * 100}%` })),
+      el("div", { className: "effect", title: `Answer margin change ${shift >= 0 ? "+" : "−"}${Math.abs(shift).toFixed(1)} logits` }, el("i", { style: `width:${Math.max(0, o) * 100}%` })),
+      el("span", { className: "num" }, el("span", { textContent: s >= 0.5 ? "leaned on a lot" : s >= 0.15 ? "leaned on a little" : "barely used" }), el("span", { textContent: `if removed: ${effect}` }))));
   }
-  return el("li", { className: classes }, parts);
+  const card = el("li", { className: classes }, parts);
+  card.dataset.idx = t.idx;
+  if (scored) {
+    card.addEventListener("pointerenter", () => { map.highlight(t.idx); flag(t.idx); });
+    card.addEventListener("pointerleave", () => { map.highlight(null); flag(null); });
+  }
+  return card;
 }
 
 /* ---------- evidence ---------- */
@@ -142,30 +151,31 @@ function renderEvidence() {
   const s = summary, root = $("evidence"), out = [];
   const hold = s.diagnosis["holdout/stale/all_cases"], disc = s.diagnosis["discovery/stale/all_cases"], rep = s.repair.all_cases;
   out.push(el("h2", { textContent: "What the study found" }));
+  out.push(el("p", { textContent: "Scores below compare each method's turn ranking with a removal check: take a turn out, replay the conversation, and see how far the answer moves. 1 means the same order, 0 means unrelated." }));
   if (hold) {
     const m = hold.methods, rivals = Object.entries(m).filter(([k]) => !k.startsWith("synapse") && !["random", "recency"].includes(k)).sort((a, b) => b[1].rho[0] - a[1].rho[0]);
     const best = rivals[0], gap = hold.gap_vs_headline[best[0]];
-    out.push(finding(`On held-out families, Synapse's turn reliance agrees with what happens when each turn is removed: mean rank correlation ${ci(m.synapse_feature.rho)} over ${hold.n} stale answers. The strongest baseline, ${best[1].label}, reaches ${ci(best[1].rho)}. Paired difference ${ci(gap)}${gap[1] <= 0 ? ", which includes zero, so this is not a clear win over it" : ""}.`));
+    out.push(finding(`On conversation types it never saw, Synapse ranks the turns most like the removal check: ${signed(m.synapse_feature.rho[0])} across ${hold.n} failures, against ${signed(best[1].rho[0])} for the next best (${best[1].label.toLowerCase()}). ${gap[1] > 0 ? "The gap is clear." : "The gap is not clear-cut."}`));
     const top = Object.entries(m).sort((a, b) => b[1].top1[0] - a[1].top1[0])[0];
-    if (top[0] !== "synapse_feature") out.push(finding(`Picking the single most important turn is a different matter: ${top[1].label} agrees with the removal test on ${ci(top[1].top1, pct)} of held-out stale answers against ${ci(m.synapse_feature.top1, pct)} for Synapse. Synapse's advantage is in ordering all the turns, not in the top pick.`, true));
-    const flat = rivals.filter(([, v]) => v.rho[1] <= 0 && v.rho[2] >= 0).map(([, v]) => v.label);
-    if (flat.length) out.push(finding(`${flat.join(" and ")} cannot be told apart from chance on the same conversations.`));
+    if (top[0] !== "synapse_feature") out.push(finding(`For naming just the single guilty turn, ${top[1].label.toLowerCase()} does better (${pct(top[1].top1[0])} against ${pct(m.synapse_feature.top1[0])}). Synapse is strongest at ordering all the turns.`, true));
+    const flat = rivals.filter(([, v]) => v.rho[1] <= 0 && v.rho[2] >= 0).map(([, v]) => v.label.toLowerCase());
+    if (flat.length) out.push(finding(`${flat.join(" and ")} do no better than chance here.`));
   }
   if (rep.holdout) {
     const p = rep.holdout.policies;
-    out.push(finding(`Repeating the correction right before the question repaired ${ci(p.restate_correction, pct)} of held-out stale answers. A generic “use the latest information” note repaired ${ci(p.generic_note, pct)}.`));
+    out.push(finding(`Repeating the correction right before the question fixed ${pct(p.restate_correction[0])} of failures on unseen conversation types. A generic “use the latest information” reminder fixed ${pct(p.generic_note[0])}.`));
     const del = p["delete_top1:synapse_feature"], old = p["delete_old_source(labels)"];
-    if (del) out.push(finding(`Using the diagnosis to delete the lead turn repaired ${ci(del, pct)}. Deleting every turn that mentions the old value repaired ${ci(old, pct)}. The stale answer is not mostly caused by the old fact being too strong. The correction is too weak, so we do not claim a fix based on deletion.`, true));
+    if (del) out.push(finding(`Deleting the turn Synapse blames fixed ${pct(del[0])}. Deleting every turn that mentions the old value fixed ${pct(old[0])}. So the old fact is not simply too strong: the correction is too weak. We do not claim a fix based on deletion.`, true));
   }
-  out.push(finding(`Limits: one model (${s.study.model}), synthetic conversations from 9 templates, bf16 on Apple MPS, ${s.study.traced} traced conversations. Held-out means template families the study never tuned on.`, true));
+  out.push(finding(`Limits: one small model (${s.study.model.split("/").pop()}), made-up conversations from 9 templates, ${s.study.traced} of them traced inside the model. “Unseen” means templates the study never tuned on.`, true));
 
   const diagRows = (key) => {
     const g = s.diagnosis[key];
-    return g ? table(["Method", "Rank correlation with removal effects", "Top-1 turn agreement"],
+    return g ? table(["Method", "Agreement with the removal check [95% range]", "Picks the same top turn"],
       Object.values(g.methods).map((m) => [m.label, ci(m.rho), ci(m.top1, pct)]), (r) => (r[0].startsWith("Synapse (attr") ? "me" : /Random|recent/.test(r[0]) ? "dim" : "")) : null;
   };
-  for (const [key, title] of [["holdout/stale/all_cases", "Held-out families, stale answers"], ["discovery/stale/all_cases", "Tuning families, stale answers"],
-    ["holdout/all/all_cases", "Held-out families, all readable conversations"], ["holdout/stale/fresh", "Held-out, conversations generated after the method was fixed (confirmatory)"]]) {
+  for (const [key, title] of [["holdout/stale/all_cases", "Unseen conversation types, failures only"], ["discovery/stale/all_cases", "Types used for tuning, failures only"],
+    ["holdout/all/all_cases", "Unseen conversation types, all conversations"], ["holdout/stale/fresh", "Unseen types, conversations made after the method was fixed"]]) {
     const t = diagRows(key);
     if (t) out.push(el("h3", { textContent: `${title} (n=${s.diagnosis[key].n})` }), t);
   }
@@ -174,13 +184,13 @@ function renderEvidence() {
     const r = rep[split];
     if (!r) continue;
     const rows = Object.entries(s.repair_labels).map(([k, label]) => r.policies[k] ? [label, ci(r.policies[k], pct)] : null).filter(Boolean);
-    out.push(el("h3", { textContent: `${split === "holdout" ? "Held-out families" : "Tuning families"} · ${r.n} stale answers` }), table(["Edit", "Fixed [95% interval]"], rows));
+    out.push(el("h3", { textContent: `${split === "holdout" ? "Unseen conversation types" : "Types used for tuning"} · ${r.n} failures` }), table(["Edit", "Fixed [95% range]"], rows));
   }
-  out.push(el("h2", { textContent: "Behaviour of the model" }),
-    table(["Families", "Conversations", "Readable", "Stale", "Updated"], ["discovery", "holdout"].map((k) => [k, s.behavior[k].conversations, s.behavior[k].readable, s.behavior[k].stale, s.behavior[k].updated])),
-    el("p", { textContent: "Readable means the model answers both twins correctly: the old value when no correction exists, and the new value when only it is ever stated." }),
+  out.push(el("h2", { textContent: "How the model behaved" }),
+    table(["Types", "Conversations", "Clear to read", "Old answer", "Correct"], ["discovery", "holdout"].map((k) => [k === "holdout" ? "unseen" : "tuning", s.behavior[k].conversations, s.behavior[k].readable, s.behavior[k].stale, s.behavior[k].updated])),
+    el("p", { textContent: "“Clear to read” means the model gets both control versions right: the old value when nothing was corrected, and the new value when only it was ever mentioned. Only these conversations count." }),
     el("h2", { textContent: "Provenance" }),
-    el("p", { textContent: `Model ${s.study.model} · transcoder ${s.study.transcoder} · ${s.study.dtype} on ${s.study.device} · seed ${s.study.seed} · headline method fixed before held-out evaluation: ${s.study.headline_method}.` }));
+    el("p", { textContent: `Model ${s.study.model} · transcoder ${s.study.transcoder} · ${s.study.dtype} on ${s.study.device} · seed ${s.study.seed}. The headline method was chosen before looking at the unseen types.` }));
   root.replaceChildren(...out);
 }
 
@@ -191,12 +201,13 @@ async function renderMechanism() {
   const sig = summary.signature, notes = [];
   if (sig) {
     const best = Object.entries(sig.structural_best_auroc).filter(([, v]) => v != null).sort((a, b) => b[1] - a[1])[0];
-    notes.push(finding(`Relate learned a signature from the tuning families (${sig.features_with_weight} weighted features) and scored conversations from families it never saw. It separates stale from updated answers with AUROC ${sig.auroc.toFixed(2)} [${sig.ci[0].toFixed(2)}, ${sig.ci[1].toFixed(2)}] (${sig.stale} stale, ${sig.updated} updated; permutation p = ${sig.permutation_p.toFixed(4)}). The best single structural predictor, ${best[0].replaceAll("_", " ")}, reaches ${best[1].toFixed(2)} even when scored in its most favourable direction, so ${sig.ci[1] < best[1] ? "it does not beat" : sig.ci[0] > best[1] ? "it clearly beats" : "it is only modestly better than"} that baseline. Features are chosen by the direction they push the answer, never by the conversation's own outcome.`));
-    notes.push(finding("This does not make a monitor: the answer's own logit margin separates the two cases perfectly. It shows the old-value turns of stale conversations share internal features across template families, which is the cross-conversation pattern a single trace cannot show.", true));
+    const verdict = sig.ci[1] < best[1] ? "does not beat" : sig.ci[0] > best[1] ? "clearly beats" : "is only a little better than";
+    notes.push(finding(`Relate learned, from some conversation types, which internal signals sit in old-value turns when the answer goes stale. On types it never saw, that pattern tells stale from correct answers with a score of ${sig.auroc.toFixed(2)} (0.5 is a coin flip, 1 is perfect; range ${sig.ci[0].toFixed(2)} to ${sig.ci[1].toFixed(2)}). That ${verdict} the simplest rule, ${RULES[best[0]] ?? best[0].replaceAll("_", " ")}, at ${best[1].toFixed(2)}.`));
+    notes.push(finding("This is not a ready-made alarm. It shows that stale answers share internal signals across very different conversations, which only a database linking many conversations can show.", true));
   }
-  root.replaceChildren(el("h2", { textContent: "Features that carry the old value in stale answers" }), ...notes,
-    el("p", { textContent: `Relate joins ${data.conversations.stale} stale and ${data.conversations.updated} updated conversations through shared transcoder features. These features show up inside turns that mention the old value far more often when the answer goes stale. They are associations found in this study, not labelled meanings.` }),
-    table(["Feature", "Layer", "Stale conversations", "Families", "In stale", "In updated", "Lift"],
+  root.replaceChildren(el("h2", { textContent: "Internal signals that show up in stale answers" }), ...notes,
+    el("p", { textContent: `Relate links ${data.conversations.stale} failing and ${data.conversations.updated} correct conversations through the internal signals they share. These signals appear in turns that repeat the old value far more often when the answer goes stale. They are patterns found in this study. We do not claim to know what they mean.` }),
+    table(["Signal", "Layer", "Failing conversations", "Conversation types", "In failing", "In correct", "How much more often"],
       data.features.map((f) => [`F${f.feature.split("F")[1]}`, f.layer, f.stale_conversations, f.families, pct(f.stale_rate), pct(f.updated_rate), `${f.lift.toFixed(1)}×`])));
 }
 
@@ -214,7 +225,14 @@ async function route() {
   if (tab === "debugger" && id && current?.id !== id) openCase(id);
 }
 
+function flag(idx) {
+  document.querySelectorAll("#turns .turn").forEach((n) => n.toggleAttribute("data-hot", idx != null && Number(n.dataset.idx) === idx));
+}
 async function boot() {
+  map = influenceMap($("map"), $("map-tip"), { onPick: (idx, how) => {
+    flag(idx);
+    if (how === "click" && idx != null) document.querySelector(`#turns .turn[data-idx="${idx}"]`)?.scrollIntoView({ behavior: "smooth", block: "center" });
+  } });
   const select = $("method");
   select.replaceChildren(...Object.entries(METHODS).map(([k, label]) => el("option", { value: k, textContent: label })));
   select.addEventListener("change", () => { method = select.value; if (current) renderCase(); });
