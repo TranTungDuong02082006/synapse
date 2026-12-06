@@ -6,12 +6,23 @@ HOST ?= 127.0.0.1
 PORT ?= 8000
 DATASET_ID ?= synapse-update-delay-expanded-v1
 
-.PHONY: demo demo-store demo-stub
+CTX_ARTIFACT ?= backend/artifacts/ctxdebug
+CTX_STORE ?= data/graphs/ctxdebug/ctxdebug-v1.rl
+
+MODEL_DIR ?= data/models/gemma-3-1b-it
+RUN ?= data/ctxdebug/runs/study
+PER_FAMILY ?= 120
+EXPERIMENT = PYTHONPATH=.:backend $(UV) run --project backend --extra experiments --extra trace python -m synapse_backend.ctxdebug
+
+.PHONY: demo demo-store demo-ctx-store demo-stub study release-bundle verify
 demo-store: ## Ingest ARTIFACT into the Relate store at STORE
 	RELATE="$(or $(RELATE),relate)" PYTHONPATH=.:backend $(UV) run --locked --project backend python -m graph.ingest "$(ARTIFACT)" "$(STORE)"
 
-demo: demo-store ## Run the real backend demo on http://$(HOST):$(PORT) (default 8000)
-	RELATE="$(or $(RELATE),relate)" SYNAPSE_STORE_PATH="$(STORE)" SYNAPSE_DATASET_ID="$(DATASET_ID)" PYTHONPATH=.:backend $(UV) run --locked --project backend python -m uvicorn synapse_backend.api:create_app --factory --host "$(HOST)" --port "$(PORT)"
+demo-ctx-store: ## Build the context-debugger Relate store from the release bundle
+	RELATE="$(or $(RELATE),relate)" PYTHONPATH=.:backend $(UV) run --locked --project backend python -m graph.ctxdebug_build "$(CTX_ARTIFACT)" "$(CTX_STORE)"
+
+demo: demo-store demo-ctx-store ## Run the real backend demo on http://$(HOST):$(PORT) (default 8000)
+	SYNAPSE_CTX_STORE="$(CTX_STORE)" SYNAPSE_CTX_BUNDLE="$(CTX_ARTIFACT)" RELATE="$(or $(RELATE),relate)" SYNAPSE_STORE_PATH="$(STORE)" SYNAPSE_DATASET_ID="$(DATASET_ID)" PYTHONPATH=.:backend $(UV) run --locked --project backend python -m uvicorn synapse_backend.api:create_app --factory --host "$(HOST)" --port "$(PORT)"
 # Synapse — build, run and smoke-test targets. Owner: deploy-server branch.
 #
 # Current stage: the stub API and the placeholder page from ops/ stand in for the real
@@ -82,3 +93,20 @@ check: smoke smoke-missing-data ## Run all smoke tests
 
 clean: ## Remove build outputs
 	rm -rf $(BUILD_DIR)
+
+
+# --- Re-run the context-debugging study (Apple Silicon or CUDA; needs the Gemma 3 1B IT weights in MODEL_DIR) ---
+study: ## Behaviour, removal test, attribution traces and repairs for RUN (hours; resumable)
+	$(EXPERIMENT).behavior --model $(MODEL_DIR) --out $(RUN) --per-family $(PER_FAMILY)
+	$(EXPERIMENT).diagnose --model $(MODEL_DIR) --run $(RUN)
+	$(EXPERIMENT).trace_study --model $(MODEL_DIR) --run $(RUN)
+	$(EXPERIMENT).repair --model $(MODEL_DIR) --run $(RUN) --traced-only
+
+release-bundle: ## Package RUN as the release bundle, build its Relate store and the signature test
+	$(EXPERIMENT).export_bundle $(RUN) $(CTX_ARTIFACT)
+	RELATE="$(or $(RELATE),relate)" PYTHONPATH=.:backend $(UV) run --project backend python -m graph.ctxdebug_build $(CTX_ARTIFACT) $(CTX_STORE)
+	RELATE="$(or $(RELATE),relate)" PYTHONPATH=.:backend $(UV) run --project backend python -m graph.ctxdebug_signature $(CTX_ARTIFACT) $(CTX_STORE)
+
+verify: ## Unit tests, then the API smoke test against a running demo (PORT)
+	PYTHONPATH=.:backend $(UV) run --locked --project backend python -m pytest backend/tests -q
+	python3 ops/smoke/ctx_smoke.py --base http://$(HOST):$(PORT)
