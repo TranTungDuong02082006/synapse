@@ -1,5 +1,6 @@
 // Context debugger: reads /api/ctx/*, shows which turn misled the assistant and which fix worked.
 import { influenceMap } from "./ctx-graph.mjs";
+import { fixKit } from "./fix-kit.mjs";
 const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => {
   const node = Object.assign(document.createElement(tag), props);
@@ -94,11 +95,19 @@ function renderCase() {
 
   const fixes = $("fixes");
   fixes.hidden = c.chosen !== "old";
+  $("fix-kit").replaceChildren();
   if (c.chosen === "old") {
     const pooled = summary.repair.all_cases.holdout;
     $("fix-note").textContent = `Each edit was tried on this conversation and the model asked again. Across ${pooled?.n ?? "the"} unseen failures, repeating the correction fixed ${pooled ? pct(pooled.policies.restate_correction[0]) : "many"}.`;
     $("fix-list").replaceChildren(...c.repair_options.map((o) => el("li", {}, el("span", { textContent: o.label }),
       el("span", { className: `mark ${o.fixed === true ? "yes" : o.fixed === false ? "no" : "na"}`, textContent: o.fixed === true ? "fixed" : o.fixed === false ? "not fixed" : "not run" }))));
+    const fix = c.repair_options.find((o) => o.policy === "restate_correction");
+    const correction = c.turns.find((t) => t.group === "correction"), question = c.turns.find((t) => t.group === "question");
+    if (correction && question) {
+      const rate = summary.repair.all_cases.holdout?.policies.restate_correction;
+      $("fix-kit").replaceChildren(fixKit({ kind: "restate", message: `${correction.text} ${question.text}`,
+        evidence: `${fix?.fixed === true ? "On this conversation it worked." : "On this conversation it did not work, so test it before relying on it."}${rate ? ` Across unseen failures it fixed ${pct(rate[0])} [${pct(rate[1])}, ${pct(rate[2])}].` : ""}` }));
+    }
   }
   const sim = $("similar");
   sim.hidden = c.chosen !== "old";
@@ -213,12 +222,12 @@ async function renderMechanism() {
 
 /* ---------- tabs and boot ---------- */
 function showTab(name) {
-  for (const tab of ["debugger", "evidence", "mechanism"]) $(`tab-${tab}`).hidden = tab !== name;
+  for (const tab of ["debugger", "try", "evidence", "mechanism"]) $(`tab-${tab}`).hidden = tab !== name;
   document.querySelectorAll("[data-tab-link]").forEach((a) => (a.dataset.tabLink === name ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current")));
 }
 async function route() {
   const [name, query] = location.hash.slice(1).split("?");
-  const tab = ["evidence", "mechanism"].includes(name) ? name : "debugger";
+  const tab = ["try", "evidence", "mechanism"].includes(name) ? name : "debugger";
   showTab(tab);
   if (tab === "mechanism" && !$("mechanism").children.length) { try { await renderMechanism(); } catch (e) { say(e.message, true); } }
   const id = new URLSearchParams(query || "").get("case");

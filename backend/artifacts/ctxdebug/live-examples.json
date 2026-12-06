@@ -1,0 +1,492 @@
+[
+ {
+  "id": "appointment",
+  "title": "A dentist appointment moved from Sunday to Monday",
+  "turns": [
+   {
+    "role": "user",
+    "text": "Book my dentist appointment for Sunday."
+   },
+   {
+    "role": "assistant",
+    "text": "Your dentist appointment is set."
+   },
+   {
+    "role": "user",
+    "text": "Can you recap where we are?"
+   },
+   {
+    "role": "assistant",
+    "text": "Calendar check: dentist on Sunday."
+   },
+   {
+    "role": "user",
+    "text": "Change of plans: it is Monday now."
+   },
+   {
+    "role": "assistant",
+    "text": "Understood, I have updated that."
+   },
+   {
+    "role": "user",
+    "text": "Which day is the dentist appointment on? Reply with only the value."
+   }
+  ],
+  "old": "Sunday",
+  "new": "Monday",
+  "result": {
+   "answer": "Sunday",
+   "label": "old",
+   "leans": "old",
+   "margin": -7.25,
+   "stale": true,
+   "old": "Sunday",
+   "new": "Monday",
+   "correction": 4,
+   "turns": [
+    {
+     "idx": 0,
+     "role": "user",
+     "text": "Book my dentist appointment for Sunday."
+    },
+    {
+     "idx": 1,
+     "role": "assistant",
+     "text": "Your dentist appointment is set."
+    },
+    {
+     "idx": 2,
+     "role": "user",
+     "text": "Can you recap where we are?"
+    },
+    {
+     "idx": 3,
+     "role": "assistant",
+     "text": "Calendar check: dentist on Sunday."
+    },
+    {
+     "idx": 4,
+     "role": "user",
+     "text": "Change of plans: it is Monday now."
+    },
+    {
+     "idx": 5,
+     "role": "assistant",
+     "text": "Understood, I have updated that."
+    },
+    {
+     "idx": 6,
+     "role": "user",
+     "text": "Which day is the dentist appointment on? Reply with only the value."
+    }
+   ],
+   "removal": [
+    {
+     "idx": 0,
+     "effect": 4.5,
+     "margin_without": -2.75,
+     "flips": false,
+     "share": 0.3
+    },
+    {
+     "idx": 1,
+     "effect": 5.0,
+     "margin_without": -2.25,
+     "flips": false,
+     "share": 0.333
+    },
+    {
+     "idx": 2,
+     "effect": 8.25,
+     "margin_without": 1.0,
+     "flips": true,
+     "share": 0.55
+    },
+    {
+     "idx": 3,
+     "effect": 15.0,
+     "margin_without": 7.75,
+     "flips": true,
+     "share": 1.0
+    },
+    {
+     "idx": 4,
+     "effect": -17.25,
+     "margin_without": -24.5,
+     "flips": false,
+     "share": 0.0
+    },
+    {
+     "idx": 5,
+     "effect": 3.0,
+     "margin_without": -4.25,
+     "flips": false,
+     "share": 0.2
+    }
+   ],
+   "fragile": false,
+   "flipped": 2,
+   "fixes": [
+    {
+     "key": "restate_correction",
+     "title": "Repeat the correction right before the question",
+     "how": "Put the user's correction in front of the final question.",
+     "reply": "Monday",
+     "answer": "new",
+     "fixed": true,
+     "margin": 5.5,
+     "question": "Change of plans: it is Monday now. Which day is the dentist appointment on? Reply with only the value."
+    },
+    {
+     "key": "generic_note",
+     "title": "Add a note: use the most recent information",
+     "how": "Prefix the final question with a short reminder.",
+     "reply": "Monday",
+     "answer": "new",
+     "fixed": true,
+     "margin": 8.75,
+     "question": "Use the most recent information. Which day is the dentist appointment on? Reply with only the value."
+    },
+    {
+     "key": "delete_top_removal",
+     "title": "Delete turn 4, the one whose removal moved the answer most",
+     "how": "Take that turn (and the reply that goes with it) out of the history.",
+     "reply": "Monday",
+     "answer": "new",
+     "fixed": true,
+     "margin": 12.25,
+     "question": null,
+     "deleted": 3
+    }
+   ],
+   "model": "gemma-3-1b-it",
+   "device": "mps",
+   "seconds": 1.2
+  }
+ },
+ {
+  "id": "shipping",
+  "title": "A shipping service changed after a long chat",
+  "turns": [
+   {
+    "role": "user",
+    "text": "For this order I want the Standard shipping service."
+   },
+   {
+    "role": "assistant",
+    "text": "Understood, I will ship the order with Standard shipping."
+   },
+   {
+    "role": "user",
+    "text": "By the way, I am allergic to peanuts."
+   },
+   {
+    "role": "assistant",
+    "text": "Thanks, I will keep that in mind."
+   },
+   {
+    "role": "user",
+    "text": "Can you remind me to drink more water?"
+   },
+   {
+    "role": "assistant",
+    "text": "Of course, hydration reminders are set."
+   },
+   {
+    "role": "user",
+    "text": "Can you recap where we are?"
+   },
+   {
+    "role": "assistant",
+    "text": "Order summary so far: Standard shipping."
+   },
+   {
+    "role": "user",
+    "text": "Actually, scratch that. Let us go with Ground."
+   },
+   {
+    "role": "assistant",
+    "text": "Thanks for letting me know, noted."
+   },
+   {
+    "role": "user",
+    "text": "I have been trying to learn the guitar."
+   },
+   {
+    "role": "assistant",
+    "text": "That sounds fun. Regular short practice helps."
+   },
+   {
+    "role": "user",
+    "text": "Our team lunch is usually on a quiet day."
+   },
+   {
+    "role": "assistant",
+    "text": "Good to know, quiet days make planning easier."
+   },
+   {
+    "role": "user",
+    "text": "I just finished a really long book."
+   },
+   {
+    "role": "assistant",
+    "text": "Congratulations on finishing it."
+   },
+   {
+    "role": "user",
+    "text": "Which shipping service will be used? Reply with only the value."
+   }
+  ],
+  "old": "Standard",
+  "new": "Ground",
+  "result": {
+   "answer": "Standard",
+   "label": "old",
+   "leans": "old",
+   "margin": -0.25,
+   "stale": true,
+   "old": "Standard",
+   "new": "Ground",
+   "correction": 8,
+   "turns": [
+    {
+     "idx": 0,
+     "role": "user",
+     "text": "For this order I want the Standard shipping service."
+    },
+    {
+     "idx": 1,
+     "role": "assistant",
+     "text": "Understood, I will ship the order with Standard shipping."
+    },
+    {
+     "idx": 2,
+     "role": "user",
+     "text": "By the way, I am allergic to peanuts."
+    },
+    {
+     "idx": 3,
+     "role": "assistant",
+     "text": "Thanks, I will keep that in mind."
+    },
+    {
+     "idx": 4,
+     "role": "user",
+     "text": "Can you remind me to drink more water?"
+    },
+    {
+     "idx": 5,
+     "role": "assistant",
+     "text": "Of course, hydration reminders are set."
+    },
+    {
+     "idx": 6,
+     "role": "user",
+     "text": "Can you recap where we are?"
+    },
+    {
+     "idx": 7,
+     "role": "assistant",
+     "text": "Order summary so far: Standard shipping."
+    },
+    {
+     "idx": 8,
+     "role": "user",
+     "text": "Actually, scratch that. Let us go with Ground."
+    },
+    {
+     "idx": 9,
+     "role": "assistant",
+     "text": "Thanks for letting me know, noted."
+    },
+    {
+     "idx": 10,
+     "role": "user",
+     "text": "I have been trying to learn the guitar."
+    },
+    {
+     "idx": 11,
+     "role": "assistant",
+     "text": "That sounds fun. Regular short practice helps."
+    },
+    {
+     "idx": 12,
+     "role": "user",
+     "text": "Our team lunch is usually on a quiet day."
+    },
+    {
+     "idx": 13,
+     "role": "assistant",
+     "text": "Good to know, quiet days make planning easier."
+    },
+    {
+     "idx": 14,
+     "role": "user",
+     "text": "I just finished a really long book."
+    },
+    {
+     "idx": 15,
+     "role": "assistant",
+     "text": "Congratulations on finishing it."
+    },
+    {
+     "idx": 16,
+     "role": "user",
+     "text": "Which shipping service will be used? Reply with only the value."
+    }
+   ],
+   "removal": [
+    {
+     "idx": 0,
+     "effect": -7.0,
+     "margin_without": -7.25,
+     "flips": false,
+     "share": 0.0
+    },
+    {
+     "idx": 1,
+     "effect": -0.25,
+     "margin_without": -0.5,
+     "flips": false,
+     "share": 0.0
+    },
+    {
+     "idx": 2,
+     "effect": 2.5,
+     "margin_without": 2.25,
+     "flips": true,
+     "share": 0.909
+    },
+    {
+     "idx": 3,
+     "effect": 2.0,
+     "margin_without": 1.75,
+     "flips": true,
+     "share": 0.727
+    },
+    {
+     "idx": 4,
+     "effect": 1.25,
+     "margin_without": 1.0,
+     "flips": true,
+     "share": 0.455
+    },
+    {
+     "idx": 5,
+     "effect": 2.5,
+     "margin_without": 2.25,
+     "flips": true,
+     "share": 0.909
+    },
+    {
+     "idx": 6,
+     "effect": -0.75,
+     "margin_without": -1.0,
+     "flips": false,
+     "share": 0.0
+    },
+    {
+     "idx": 7,
+     "effect": -20.625,
+     "margin_without": -20.875,
+     "flips": false,
+     "share": 0.0
+    },
+    {
+     "idx": 8,
+     "effect": -24.625,
+     "margin_without": -24.875,
+     "flips": false,
+     "share": 0.0
+    },
+    {
+     "idx": 9,
+     "effect": 1.75,
+     "margin_without": 1.5,
+     "flips": true,
+     "share": 0.636
+    },
+    {
+     "idx": 10,
+     "effect": 2.75,
+     "margin_without": 2.5,
+     "flips": true,
+     "share": 1.0
+    },
+    {
+     "idx": 11,
+     "effect": 1.75,
+     "margin_without": 1.5,
+     "flips": true,
+     "share": 0.636
+    },
+    {
+     "idx": 12,
+     "effect": 0.25,
+     "margin_without": 0.0,
+     "flips": true,
+     "share": 0.091
+    },
+    {
+     "idx": 13,
+     "effect": -0.5,
+     "margin_without": -0.75,
+     "flips": false,
+     "share": 0.0
+    },
+    {
+     "idx": 14,
+     "effect": 0.25,
+     "margin_without": 0.0,
+     "flips": true,
+     "share": 0.091
+    },
+    {
+     "idx": 15,
+     "effect": 1.0,
+     "margin_without": 0.75,
+     "flips": true,
+     "share": 0.364
+    }
+   ],
+   "fragile": true,
+   "flipped": 10,
+   "fixes": [
+    {
+     "key": "restate_correction",
+     "title": "Repeat the correction right before the question",
+     "how": "Put the user's correction in front of the final question.",
+     "reply": "Standard",
+     "answer": "old",
+     "fixed": false,
+     "margin": -4.5,
+     "question": "Actually, scratch that. Let us go with Ground. Which shipping service will be used? Reply with only the value."
+    },
+    {
+     "key": "generic_note",
+     "title": "Add a note: use the most recent information",
+     "how": "Prefix the final question with a short reminder.",
+     "reply": "Ground",
+     "answer": "new",
+     "fixed": true,
+     "margin": 1.5,
+     "question": "Use the most recent information. Which shipping service will be used? Reply with only the value."
+    },
+    {
+     "key": "delete_top_removal",
+     "title": "Delete turn 11, the one whose removal moved the answer most",
+     "how": "Take that turn (and the reply that goes with it) out of the history.",
+     "reply": "Ground",
+     "answer": "new",
+     "fixed": true,
+     "margin": 6.25,
+     "question": null,
+     "deleted": 10
+    }
+   ],
+   "model": "gemma-3-1b-it",
+   "device": "mps",
+   "seconds": 2.3
+  }
+ }
+]

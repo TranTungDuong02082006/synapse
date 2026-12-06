@@ -19,7 +19,7 @@ EXPERIMENT = PYTHONPATH=.:backend $(UV) run --project backend --extra experiment
 DB2_STAGE = PYTHONPATH=.:backend $(UV) run --locked --project backend python -m graph.importer --db2 $(DB2_HOPS) --bundle "$(ARTIFACT)" --releases "$(RELEASES)"
 SERVE_DEMO = SYNAPSE_CTX_STORE="$(CTX_STORE)" SYNAPSE_CTX_BUNDLE="$(CTX_ARTIFACT)" SYNAPSE_DATASET_ID="$(DATASET_ID)" PYTHONPATH=.:backend $(UV) run --locked --project backend python -m uvicorn synapse_backend.api:create_app --factory --host "$(HOST)" --port "$(PORT)"
 
-.PHONY: demo demo-store demo-ctx-store demo-legacy demo-stub study release-bundle verify
+.PHONY: demo demo-live demo-store demo-ctx-store demo-legacy demo-stub study release-bundle verify
 demo-store: ## Build a verified DB-2 store and print its staging directory
 	$(DB2_STAGE)
 
@@ -29,6 +29,13 @@ demo-ctx-store: ## Build the context-debugger Relate store from the release bund
 demo: demo-ctx-store ## Build both stores and serve the demo on http://$(HOST):$(PORT) (default 8000)
 	stage="$$($(DB2_STAGE))" && \
 		RELATE="$(or $(RELATE),relate)" SYNAPSE_STORE_FORMAT=db2 SYNAPSE_STORE_PATH="$$stage/atlas.rl" $(SERVE_DEMO)
+
+SERVE_LIVE = SYNAPSE_CTX_MODEL="$(MODEL_DIR)" $(subst run --locked --project backend,run --locked --project backend --extra experiments,$(SERVE_DEMO))
+
+demo-live: demo-ctx-store ## Like demo, and also replay your own conversation (needs Gemma 3 1B IT in MODEL_DIR; see README)
+	@test -f "$(MODEL_DIR)/config.json" || { echo "No model at $(MODEL_DIR). Download it first (README: Try your own conversation)."; exit 1; }
+	stage="$$($(DB2_STAGE))" && \
+		RELATE="$(or $(RELATE),relate)" SYNAPSE_STORE_FORMAT=db2 SYNAPSE_STORE_PATH="$$stage/atlas.rl" $(SERVE_LIVE)
 
 demo-legacy: demo-ctx-store ## Run the demo with the original CLI importer and store adapter
 	RELATE="$(or $(RELATE),relate)" PYTHONPATH=.:backend $(UV) run --locked --project backend python -m graph.ingest "$(ARTIFACT)" "$(STORE)"

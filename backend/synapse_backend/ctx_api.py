@@ -9,7 +9,7 @@ import re
 from functools import lru_cache
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import Body, FastAPI, HTTPException, Query
 
 LOGGER = logging.getLogger("synapse.ctx")
 ID = re.compile(r"[A-Za-z0-9_.:-]{1,80}")
@@ -80,6 +80,28 @@ def verdict(case: dict, study: dict) -> dict:
         else:
             lines.append(f"The correction (turn {correction['idx'] + 1}) barely changes the answer, so the model is not using it.")
     return {"stale": stale, "share": share, "lead_turn": lead["idx"], "tested_turn": tested["idx"], "agrees": tested["idx"] == lead["idx"], "text": lines}
+
+
+def model_dir() -> Path:
+    return Path(os.environ.get("SYNAPSE_CTX_MODEL") or REPO / "data" / "models" / "gemma-3-1b-it")
+
+
+@lru_cache(maxsize=1)
+def _replayer(path: str):
+    from .ctxdebug.live import Replayer
+
+    return Replayer(path, os.environ.get("SYNAPSE_CTX_DEVICE") or None)
+
+
+def replay_status() -> dict:
+    """Whether "try your own conversation" can run here, and if not, what is missing."""
+    import importlib.util
+
+    if importlib.util.find_spec("torch") is None or importlib.util.find_spec("transformers") is None:
+        return {"available": False, "reason": "The open model runtime (torch, transformers) is not installed in this deployment. Run the demo locally with `make demo-live`."}
+    if not (model_dir() / "config.json").is_file():
+        return {"available": False, "reason": "The model weights are not on this machine. Run the demo locally with `make demo-live`."}
+    return {"available": True, "model": model_dir().name}
 
 
 def install_ctx_routes(app: FastAPI) -> None:
@@ -161,3 +183,30 @@ def install_ctx_routes(app: FastAPI) -> None:
             rows, counts = store.stale_signature(path, split, limit)
             return {"features": rows, "conversations": counts}
         return guard(run)
+
+    @app.get("/api/ctx/replay/status")
+    def replay_state():
+        return replay_status()
+
+    @app.get("/api/ctx/replay/examples")
+    def replay_examples():
+        path = bundle_dir() / "live-examples.json"
+        return json.loads(path.read_text()) if path.is_file() else []
+
+    @app.post("/api/ctx/replay")
+    def replay(body: dict = Body(...)):
+        from .ctxdebug.live import Busy, ReplayError, parse
+
+        status = replay_status()
+        if not status["available"]:
+            raise HTTPException(503, status["reason"])
+        try:
+            request = parse(body.get("turns"), str(body.get("old") or ""), str(body.get("new") or ""), body.get("correction"))
+            return _replayer(str(model_dir())).analyse(request)
+        except ReplayError as error:
+            raise HTTPException(422, str(error)) from None
+        except Busy as error:
+            raise HTTPException(429, str(error)) from None
+        except Exception:  # noqa: BLE001 - stable message, details stay in the log
+            LOGGER.warning("replay failed", exc_info=True)
+            raise HTTPException(500, "The replay failed. See the server log.") from None
