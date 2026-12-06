@@ -116,6 +116,9 @@ def create_app(
         return result
 
     install_analysis_routes(app, analysis_worker)
+    from .ctx_api import install_ctx_routes
+
+    install_ctx_routes(app)
     web = Path(__file__).resolve().parents[2] / "web"
     if web.is_dir():
         app.mount("/", StaticFiles(directory=web, html=True), name="timeline")

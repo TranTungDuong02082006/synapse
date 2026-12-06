@@ -29,11 +29,13 @@ def test_measured_pilot_serves_timeline_and_path(tmp_path, monkeypatch):
 
     with TestClient(create_app()) as api:
         intro = api.get("/").text
-        assert "Update Timeline" in intro
+        assert "Find the turn" in intro
         assert 'type="module" src="/intro.js"' in intro
-        assert 'href="/analyze.html"' in intro
-        assert 'href="/analyze.html?example=1"' in intro
-        assert '<iframe id="workspace-preview" src="/analyze.html"' in intro
+        assert 'href="/debug.html"' in intro
+        assert 'href="/debug.html#debugger?case=' in intro
+        assert '<iframe id="workspace-preview" src="/debug.html"' in intro
+        assert api.get("/debug.html").status_code == 200
+        assert api.get("/debug.js").status_code == 200
         assert api.get("/intro.js").status_code == 200
         assert api.get("/intro-scene.js").status_code == 200
         assert 'href="/correction.html"' in api.get("/analyze.html").text
