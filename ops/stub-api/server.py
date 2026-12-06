@@ -48,11 +48,13 @@ class Store:
         self.error = ""
         self.dataset_id = None
         self.cases: dict[str, dict] = {}
+        self.feature_ids: set[str] = set()
         try:
             data = json.loads(fixture.read_text(encoding="utf-8"))
             details = data["details"]
             for summary in data["cases"]:
                 self.cases[summary["case_id"]] = details[summary["case_id"]]
+            self.feature_ids = set().union(*(self.path_features(case) for case in self.cases.values()))
             self.dataset_id = data["dataset_id"]
             self.ready = True
         except FileNotFoundError:
@@ -77,6 +79,8 @@ class Store:
         return [self.summary(c) for c in self.cases.values()]
 
     def related(self, case_id: str, feature_id: str) -> list[dict]:
+        if feature_id not in self.path_features(self.cases[case_id]):
+            return []
         # Other cases with this feature on a published path, each listed once.
         return [
             self.summary(c)
@@ -150,7 +154,7 @@ def make_handler(store: Store, web_dir: Path, build_info: dict | None):
                     return self._error(404, "case_not_found", f"unknown case_id: {case_id}")
                 return self._json(200, store.cases[case_id])
 
-            if case_id not in store.cases or feature_id not in store.path_features(store.cases[case_id]):
+            if case_id not in store.cases or feature_id not in store.feature_ids:
                 return self._error(404, "case_or_feature_not_found", f"unknown case {case_id} or feature {feature_id}")
             return self._json(200, store.related(case_id, feature_id))
 

@@ -11,16 +11,15 @@ Owner: Mingpham (`deploy-server`). Tasks OPS-1 and OPS-2 in [the MVP roadmap](..
 | OS | macOS arm64 (tested: macOS 15.5) | macOS arm64, Linux x86_64/arm64 — confirm at kickoff |
 | Python | ≥ 3.10, standard library only | ≥ 3.11 with `uv` (backend `pyproject.toml`) |
 | Node | not needed | not needed to serve the static Timeline |
-| Relate CLI | **v1.2.0** (optional at this stage) | **v1.2.0**, required; recorded in `build-info.json` |
+| Relate | **v1.2.0** (optional at this stage) | `relate-db==1.2.0` via the Backend lockfile |
 | GPU / model weights / API key | not needed | not needed |
 
 ## Install prerequisites
 
 **Relate is not in this repo.** The binary and any local clones of the Relate source stay on each
-machine (`.gitignore` excludes `/relate/`, `/relate-ideas/`, `*.rl` and `/atlas/`). Judges and teammates
-install the Relate CLI themselves, and the Makefile finds it automatically, in this order:
+machine (`.gitignore` excludes `/relate/`, `/relate-ideas/`, `*.rl` and `/atlas/`). For the CLI fallback, install Relate v1.2.0. The Makefile finds it in this order:
 
-1. `RELATE=/path/to/relate` if you set it (for a non-standard install location)
+1. `RELATE=/path/to/relate` if you set it (for a custom CLI installation)
 2. `relate` on your `PATH`
 3. `~/.local/bin/relate`, where the official installer puts it. This works right after
    installing, even before you open a new terminal or edit your shell profile.
@@ -55,9 +54,11 @@ make check-env
 | Command | What it does |
 |---|---|
 | `make help` | List targets |
-| `make check-env` | Check git, curl, Python ≥ 3.10, and find Relate (warn if it is missing or not v1.2.0). `REQUIRE_RELATE=1` makes a missing Relate an error; this becomes the default once the real store is wired in |
+| `make check-env` | Check git, curl, Python ≥ 3.10, and find Relate (warn if it is missing or not v1.2.0). `REQUIRE_RELATE=1` makes a missing Relate an error; use this for the CLI fallback |
 | `make build-info` | Write `ops/build/build-info.json` with the Git SHA, a dirty flag, the Relate version and the dataset ID |
-| `make demo` | Import the measured dataset and serve the Timeline and API at http://127.0.0.1:8000 (`PORT=9000 make demo` to change it) |
+| `make demo` | Build a verified DB-2 store and serve the web app and API at http://127.0.0.1:8000 |
+| `make demo-store` | Build the same store and print its verified staging directory |
+| `make demo-legacy` | Import and serve using the original CLI adapter |
 | `make smoke` | Start the fixture server on port 18080 and run the v1 contract smoke test against it |
 | `make smoke-missing-data` | Start a server with no data on port 18081 and check that `/healthz` and the API return `503` |
 | `make check` | Both smoke tests |
@@ -83,7 +84,7 @@ example, copy it again: `git show origin/ai-backend:backend/contracts/http-v1.ex
 | `GET /healthz` | `200 {"status":"ready","dataset_id"}` once data is loaded; `503 {code, message}` otherwise. The stub also returns `build` (see open items) |
 | `GET /api/v1/cases` | `[{case_id, title, correct}]`, `[]` when empty |
 | `GET /api/v1/cases/{case_id}` | `case_id, title, correct, actual_answer, expected_answer, turns[], old_fact, new_fact, eta, paths[], evidence[]` |
-| `GET /api/v1/cases/{case_id}/features/{feature_id}/related` | Other cases with that feature on a published path, each once, current case excluded; `[]` if none |
+| `GET /api/v1/cases/{case_id}/features/{feature_id}/related` | Other cases with that feature on a published path, each once and excluding the source case. A known feature off the source paths returns `200 []`. Unknown cases or features return `404`. |
 | Errors | `{code, message}`: `400 invalid_id` (IDs must match `[A-Za-z0-9_-]{1,128}`), `404 case_not_found` / `case_or_feature_not_found`, `503 store_unavailable`, `405` non-GET (stub only) |
 | Anything else | Static files from `WEB_DIR`; unknown routes without a file extension fall back to `index.html` (stub only) |
 
@@ -99,22 +100,23 @@ example, copy it again: `git show origin/ai-backend:backend/contracts/http-v1.ex
 Verified on 23/11 against the real FastAPI app from `ai-backend@60fe37b` with an in-memory adapter over
 its example: `--api-only --release` passes; a missing store and a wrong `SYNAPSE_DATASET_ID` both give `503`.
 
-## Real backend (from `ai-backend`, needs `graph/` from the `database` branch)
+## Real backend and the verified store
+
+`make demo` launches FastAPI with the freshly verified `atlas.rl` and serves `web/` on the same origin. Use `make demo-store` to inspect a store and its manifest before pointing a deployment at it. The default eight-hop policy preserves the measured demo path. Use a distinct staging directory for each build and publish its verified store and manifest together.
+
+To attach an existing verified store from that build, use the same dataset ID:
 
 ```bash
 uv sync --locked --project backend
-SYNAPSE_STORE_PATH=path/to/atlas.rl SYNAPSE_DATASET_ID=synapse-update-pilot \
-  uv run --no-sync --project backend python -m uvicorn synapse_backend.api:create_app \
-  --factory --app-dir backend --host 127.0.0.1
+PYTHONPATH=.:backend SYNAPSE_STORE_PATH=path/to/atlas.rl \
+  SYNAPSE_DATASET_ID=synapse-update-delay-expanded-v1 \
+  uv run --locked --project backend python -m uvicorn synapse_backend.api:create_app \
+  --factory --host 127.0.0.1
 ```
-
-The backend does not serve the web build, so the release needs a same-origin layer in front of it
-(reverse proxy, or the API mounting `web/dist`). Not decided yet.
 
 ## Open items to raise with the team
 
 - **Build stamp in `/healthz`:** ask AI/backend to add an optional `build` field (Git SHA, Relate version) to the `Health` model, or serve `build-info.json` as a static file, so a running release proves its revision.
-- **Same-origin layer:** proxy in front of uvicorn vs. FastAPI serving `web/dist`.
 - **Python:** the backend needs ≥ 3.11 and `uv`; the stub runs on ≥ 3.10.
 
 ## Troubleshooting

@@ -1,0 +1,11 @@
+CREATE CONSTRAINT dataset_key FOR (n:Dataset) REQUIRE n.key IS NODE KEY;
+CREATE CONSTRAINT conversation_key FOR (n:Conversation) REQUIRE n.key IS NODE KEY;
+CREATE CONSTRAINT tracerun_key FOR (n:TraceRun) REQUIRE n.key IS NODE KEY;
+CREATE CONSTRAINT model_key FOR (n:Model) REQUIRE n.key IS NODE KEY;
+CREATE CONSTRAINT tokenizer_key FOR (n:Tokenizer) REQUIRE n.key IS NODE KEY;
+CREATE CONSTRAINT transcoder_key FOR (n:Transcoder) REQUIRE n.key IS NODE KEY;
+CREATE CONSTRAINT feature_key FOR (n:Feature) REQUIRE n.key IS NODE KEY;
+CREATE CONSTRAINT turn_key FOR (n:Turn) REQUIRE n.key IS NODE KEY;
+CREATE CONSTRAINT fact_key FOR (n:Fact) REQUIRE n.key IS NODE KEY;
+CREATE CONSTRAINT tracenode_key FOR (n:TraceNode) REQUIRE n.key IS NODE KEY;
+CREATE CONSTRAINT intervention_key FOR (n:Intervention) REQUIRE n.key IS NODE KEY;
