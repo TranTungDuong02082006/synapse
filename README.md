@@ -8,6 +8,40 @@ Built for the **Relate by Neo4j Hackathon** (Nov 11 – Dec 11, 2026).
 
 An open model is used as a **diagnostic proxy**. You replay the failing conversation through it, and the diagnosis tells you which turn the open model relied on. It does not look inside a closed API model. Whether findings carry over to your production model is something to test, not assume.
 
+## How it works
+
+One question is asked of the model: **at the last position, does it lean toward the new value or the old one?** The score is the *margin*, `logit(first token of new) − logit(first token of old)`. Negative means it is about to answer with the old value. Everything below is a way of splitting that margin across the turns of the conversation.
+
+```
+conversation ──► Gemma 3 1B IT ──► margin (new − old)
+      │                                  │
+      │   ┌──────────────────────────────┴───────────────────────────────┐
+      │   │ A. Synapse: attribution graph          B. Removal test       │
+      │   │ replace the MLPs with transcoders,     drop one turn, replay,│
+      │   │ trace every token × layer feature,     see how far the margin│
+      │   │ chain the edges back to the margin,    moves. Forward passes │
+      │   │ sum the influence inside each turn     only.                 │
+      │   └──────────┬───────────────────────────────────┬───────────────┘
+      │              ▼                                   ▼
+      │      per-turn "leaned on" score         per-turn "if removed" effect
+      │              └──────────── compared ─────────────┘
+      ▼
+ Relate graph: conversation ─HAS_TURN→ turn ─USES→ transcoder feature,  conversation ─TRIED→ repair
+```
+
+**A. Synapse's diagnosis** (`ctxdebug/synapse_trace.py`). The model's MLPs are swapped for Gemma Scope 2 transcoders (16k features per layer) with [circuit-tracer](https://github.com/safety-research/circuit-tracer), which gives an attribution graph: nodes are token embeddings and transcoder features at every layer and position, edges are how much one node contributed to another. We normalise each node's incoming edges, chain them back from the margin, and sum the resulting influence over the tokens inside each turn. That sum is the turn's “leaned on” score. The features that carry it are kept per turn. This is slow (about 2 hours for 450 conversations on an M-series laptop), so it runs once and ships in the bundle.
+
+**B. The reference** (`ctxdebug/diagnosers.py`). Replace one turn with “(omitted)”, replay, and measure how far the margin falls. This needs only forward passes, so it is cheap, and it is the ground truth the study scores every method against. It is also what the **Try yours** tab runs on your conversation.
+
+**C. What Relate adds.** Each traced turn's strongest transcoder features go into a graph (`USES` edges, signed by the direction they push the answer, never by the conversation's own outcome). Conversations that share features are neighbours, so a new failure is matched to older ones and to the repairs that worked on them, and features that keep showing up in stale answers across conversation types can be listed and tested.
+
+What this is and is not:
+
+- The unit is the **turn**, not the reply token. The graph has a node per token and layer, but there is one readout (the margin at the last position), and influence is summed up to turns. Only the first token of each value is read, so the two values must start with different tokens.
+- It attributes the open model's answer. It is checked against removal, but a high score is not a proof of cause (attention picks the single top turn more often; see below).
+- It reads **open** models that have transcoders. It cannot look inside a closed API model.
+- Per-token tracing of a reply is a different tool, the earlier prototype's Analyze page, and needs a GPU worker.
+
 ## What was measured
 
 All numbers are produced by `make study` and shipped in [`backend/artifacts/ctxdebug/results.json`](backend/artifacts/ctxdebug/results.json). The model is Gemma 3 1B IT. The 1,080 conversations are synthetic: a user states a value, corrects it, and later asks for it, drawn from 9 template families. Three families were never used while tuning (held-out). Of 826 conversations where the model reads correctly in two control twins, **158 (19%) still answered with the superseded value**.
