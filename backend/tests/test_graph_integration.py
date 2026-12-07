@@ -184,5 +184,6 @@ def test_debugger_serves_the_3d_viewer_it_imports():
     page = (web / "debug.html").read_text()
     assert '"three":"/vendor/three/build/three.module.min.js"' in page
     for name in ("vendor/three/build/three.module.min.js", "vendor/three/build/three.core.min.js", "ctx-space.mjs",
-                 "attribution-space.mjs", "spatial-layout.mjs", "ctx-graph.mjs"):
+                 "attribution-space.mjs", "spatial-layout.mjs", "ctx-graph.mjs", "ctx-scene.mjs", "circuit-layout.mjs",
+                 "tesseract-logo.mjs", "tesseract-logo.css", "fix-kit.mjs"):
         assert (web / name).is_file(), name

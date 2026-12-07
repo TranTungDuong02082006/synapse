@@ -1,0 +1,3 @@
+/* The animated tesseract mark next to the wordmark, as on the Analyze page. */
+.wordmark { display: inline-flex; align-items: center; gap: .1rem; }
+.wordmark .tesseract-logo { width: 36px; height: 36px; flex: none; margin-right: 2px; color: #bbdce7; overflow: visible; }

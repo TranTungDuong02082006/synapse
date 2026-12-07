@@ -15,7 +15,7 @@ const KIND = { fact: "User states a fact", ack: "Assistant confirms", distract_u
 const METHODS = { synapse: "Synapse (model internals)", attention: "Attention", gradient: "Gradient", lexical: "Word match" };
 
 const RULES = { n_after: "counting the turns between the correction and the question", n_before: "counting the turns before the correction", recap_before: "whether a recap repeated the old value", ack_mentions_old: "whether the first reply repeated the old value", correction_ack_mentions_new: "whether the reply to the correction named the new value" };
-let summary = null, current = null, method = "synapse", map = null, space = null, view = "3d", spaceTried = false;
+let summary = null, current = null, method = "synapse", map = null, space = null, view = "3d", spaceTried = false, density = null; // density: how many signals to draw (null = all)
 
 async function api(path) {
   const response = await fetch(path);
@@ -77,6 +77,7 @@ async function openCase(id) {
 
 function renderCase() {
   const c = current, v = c.verdict;
+  density = null;
   $("case-title").textContent = `${c.family.replaceAll("_", " ")} · ${c.id}`;
   $("case-sub").textContent = c.chosen === "old"
     ? `The user changed “${c.old}” to “${c.new}”. The assistant still answered “${c.reply}”.`
@@ -240,19 +241,78 @@ async function ensureSpace() {
   try {
     const { createSpace } = await import("./ctx-space.mjs");
     space = createSpace($("space-host"), {
-      onTurn: (idx) => { flag(idx); if (idx != null) document.querySelector(`#turns .turn[data-idx="${idx}"]`)?.scrollIntoView({ behavior: "smooth", block: "center" }); },
+      onTurn: (idx, info) => {
+        flag(idx);
+        showSelected(info);
+        if (idx != null) document.querySelector(`#turns .turn[data-idx="${idx}"]`)?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      },
       onFailure: () => setView("flat"),
-      onRoute: (text) => { $("route-readout").textContent = text; },
+      onFlow: showFlow,
     });
   } catch { space = null; }
   return space;
 }
+
+function showSelected(info) {
+  $("selected").hidden = !info;
+  if (info) { $("selected-title").textContent = info.title; $("selected-text").textContent = info.text; }
+}
+
+/* The pinned flow: the route through the graph that runs through the node you hover or click. */
+let flowKey = "";
+function showFlow(snapshot) {
+  const { route, step, preview, isolated, flowFocus, following, motion } = snapshot;
+  const shown = preview ?? route;
+  const count = shown?.nodes.length ?? 0;
+  $("flow-title").textContent = preview ? "Preview" : route ? "Pinned flow" : "No flow yet";
+  $("flow-pos").textContent = route && !preview ? `${step + 1} / ${route.nodes.length}` : preview ? `${count} steps · click to pin` : "";
+  $("flow-prev").disabled = !route || preview || step <= 0;
+  $("flow-next").disabled = !route || preview || step >= route.nodes.length - 1;
+  $("flow-isolate").setAttribute("aria-pressed", String(isolated));
+  $("flow-isolate").textContent = isolated ? "Restore context" : "Isolate flow";
+  $("flow-isolate").disabled = !route;
+  $("flow-dim").setAttribute("aria-pressed", String(flowFocus));
+  $("space-follow").textContent = following ? "Stop" : "Travel path";
+  $("space-follow").disabled = !route || !motion;
+  $("space-follow").title = motion ? "Fly along the pinned path, one step at a time" : "Motion is turned off in your system settings. Use the arrows to step through.";
+  $("flow-note").textContent = route
+    ? "Each step is a part of the conversation or an internal signal. Numbers are how much each link pushed the answer (+ toward, − against)."
+    : "Click a node in the scene to pin the path that runs through it.";
+  const key = JSON.stringify([shown?.nodes, shown?.edges, step, Boolean(preview)]);
+  if (key === flowKey) return;
+  flowKey = key;
+  const steps = [];
+  (shown?.nodes ?? []).forEach((id, i) => {
+    if (i > 0) {
+      const w = snapshot.weight(shown.edges[i - 1]);
+      const link = el("button", { type: "button", className: `link ${w < 0 ? "against" : ""}`, textContent: `${w > 0 ? "+" : "−"}${Math.abs(w).toPrecision(2)} →`, title: "Show this link" });
+      link.addEventListener("click", () => space?.space.selectFlowEdge(i - 1));
+      steps.push(el("li", {}, link));
+    }
+    const btn = el("button", { type: "button", className: "step" }, el("span", { className: "num", textContent: String(i + 1) }), el("span", { textContent: snapshot.name(id) }));
+    if (!preview && i === step) btn.setAttribute("aria-current", "step");
+    btn.addEventListener("click", () => space?.space.visitStep(i));
+    steps.push(el("li", {}, btn));
+  });
+  $("flow-steps").replaceChildren(...steps);
+}
+
+/** Keep the "few ... all" slider, its label and the node counts in step with what is drawn. */
+function syncDensity(s) {
+  const { total, shown } = s.signals();
+  const input = $("map-density");
+  input.max = String(Math.max(1, total)); input.value = String(shown);
+  $("map-density-out").textContent = `${shown} of ${total} signals`;
+  $("density-wrap").hidden = total <= 1;
+  $("map-count").textContent = `${s.nodeCount()} nodes · ${s.edgeCount()} links`;
+}
+
 function setView(next) {
   view = next;
   const three = next === "3d";
-  $("space-host").hidden = !three; $("space-actions").hidden = !three; $("map").hidden = three;
-  $("route-readout").hidden = !three;
-  $("map-hint").textContent = three ? "Drag to move · scroll to zoom · click a node" : "Hover a turn to follow its links · click to jump to it";
+  document.querySelector(".stage-3d").hidden = !three; $("space-actions").hidden = !three; $("map").hidden = three;
+  $("flow").hidden = !three;
+  $("map-hint").textContent = three ? "Drag to move · scroll to zoom · hover a node to preview its path · click to pin it" : "Hover a turn to follow its links · click to jump to it";
   $("view-3d").setAttribute("aria-pressed", String(three)); $("view-flat").setAttribute("aria-pressed", String(!three));
   if (current) showMap();
 }
@@ -260,9 +320,14 @@ async function showMap() {
   const c = current;
   if (view === "3d") {
     const s = await ensureSpace();
-    if (s) { if (current === c) s.show(c); return; }
+    if (s) {
+      if (current === c) { showSelected(null); flowKey = ""; s.show(c, { limit: density ?? Infinity }); syncDensity(s); }
+      return;
+    }
     view = "flat"; setView("flat"); return;
   }
+  $("map-count").textContent = "";
+  $("density-wrap").hidden = true;
   map.show(c, method);
   $("map").setAttribute("aria-label", map.summary());
 }
@@ -280,8 +345,27 @@ async function boot() {
   for (const id of ["outcome", "split"]) $(id).addEventListener("change", loadCases);
   $("view-3d").addEventListener("click", () => setView("3d"));
   $("view-flat").addEventListener("click", () => setView("flat"));
+  let queued = false;
+  $("map-density").addEventListener("input", () => {
+    if (queued) return;
+    queued = true;
+    requestAnimationFrame(() => {
+      queued = false;
+      if (!space || !current || view !== "3d") return;
+      const input = $("map-density"), value = Number(input.value);
+      density = value >= Number(input.max) ? null : value;
+      showSelected(null); flowKey = "";
+      space.show(current, { limit: density ?? Infinity, keepView: true });
+      syncDensity(space);
+    });
+  });
   $("space-reset").addEventListener("click", () => space?.space.reset());
+  $("space-frame").addEventListener("click", () => space?.space.focusPath());
   $("space-follow").addEventListener("click", () => space?.space.followPath());
+  $("flow-prev").addEventListener("click", () => space?.space.visitStep(space.space.routeStep - 1));
+  $("flow-next").addEventListener("click", () => space?.space.visitStep(space.space.routeStep + 1));
+  $("flow-isolate").addEventListener("click", () => space?.space.setIsolation(!space.space.isolated));
+  $("flow-dim").addEventListener("click", () => space?.space.setFlowFocus(!space.space.flowFocus));
   window.addEventListener("hashchange", route);
   try {
     summary = await api("/api/ctx/summary");
@@ -291,4 +375,6 @@ async function boot() {
     if (!current && rows.length && !location.hash.includes("case=")) openCase(rows[0].id);
   } catch (e) { say(e.message, true); $("headline").replaceChildren(); }
 }
+// Read-only hook so the page can be checked from outside (the camera is otherwise private to the 3D view).
+window.synapseDebug = { camera: () => space?.camera() ?? null };
 boot();
