@@ -138,7 +138,7 @@ python -m synapse_backend.ctxdebug.readme_table backend/artifacts/ctxdebug   # t
 
 The 3D influence map reuses the attribution-space viewer built on the frontend branch (three.js, MIT, vendored under `web/vendor/three`), fed by `web/ctx-scene.mjs` (what to draw) and `web/ctx-space.mjs` (the viewer). It shows every measured turn and its strongest internal signals, laid out left to right as the conversation, signals from early to late layers of the model, and the answer. Hover a node to preview the path through it, click to pin it, then step, isolate or travel the **pinned flow**. The viewer's tesseract room is switched off here (`environment: "clean"`); the tesseract is the logo, as on the Analyze page. A flat 2D map is the fallback when WebGL is unavailable.
 
-`/analyze.html` opens **Try yours**. The earlier `/timeline.html` prototype and its eight-case dataset are still available.
+`/analyze.html` opens **Try yours**.
 
 ## AI tool disclosure
 
