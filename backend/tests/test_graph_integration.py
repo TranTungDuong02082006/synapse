@@ -34,14 +34,17 @@ def test_measured_pilot_serves_timeline_and_path(tmp_path, monkeypatch):
 
     with TestClient(create_app()) as api:
         intro = api.get("/").text
-        assert "Update Timeline" in intro
+        assert "Find the turn" in intro
         assert 'type="module" src="/intro.js"' in intro
-        assert 'href="/analyze.html"' in intro
-        assert 'href="/analyze.html?example=1"' in intro
-        assert '<iframe id="workspace-preview" src="/analyze.html"' in intro
+        assert 'href="/debug.html"' in intro
+        assert 'href="/debug.html#debugger?case=' in intro
+        assert '<iframe id="workspace-preview" src="/debug.html"' in intro
+        assert api.get("/debug.html").status_code == 200
+        assert api.get("/debug.js").status_code == 200
         assert api.get("/intro.js").status_code == 200
         assert api.get("/intro-scene.js").status_code == 200
-        assert 'href="/correction.html"' in api.get("/analyze.html").text
+        assert 'href="/debug.html#try"' in api.get("/analyze.html").text
+        assert 'href="/correction.html"' in api.get("/debug.html").text
         assert api.get("/correction.html").status_code == 200
         assert "javascript" in api.get("/correction-model.mjs").headers["content-type"]
         assert api.get("/app.js").status_code == 200
@@ -173,3 +176,15 @@ def load_measured_edges(case_id):
     dataset = json.loads((BACKEND / "artifacts/delay-expanded/dataset-v1.json").read_text())
     case = next(case for case in dataset["cases"] if case["case_id"] == case_id)
     return {(edge["source_id"], edge["target_id"]): edge["weight"] for edge in case["edges"]}
+
+
+def test_debugger_serves_the_3d_viewer_it_imports():
+    """debug.html's import map and the 3D adapter must point at files the server really serves."""
+    from pathlib import Path
+    web = Path(__file__).resolve().parents[2] / "web"
+    page = (web / "debug.html").read_text()
+    assert '"three":"/vendor/three/build/three.module.min.js"' in page
+    for name in ("vendor/three/build/three.module.min.js", "vendor/three/build/three.core.min.js", "ctx-space.mjs",
+                 "attribution-space.mjs", "spatial-layout.mjs", "ctx-graph.mjs", "ctx-scene.mjs", "circuit-layout.mjs",
+                 "tesseract-logo.mjs", "tesseract-logo.css", "fix-kit.mjs"):
+        assert (web / name).is_file(), name

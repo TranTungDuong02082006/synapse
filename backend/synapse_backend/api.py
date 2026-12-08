@@ -52,6 +52,18 @@ def validate_id(value: str) -> None:
         raise ApiError(400, "invalid_id", "The supplied ID is invalid.")
 
 
+class RevalidatingFiles(StaticFiles):
+    """Static files that the browser must revalidate on every load (a cheap 304 when unchanged).
+
+    Without this the browser may keep serving an old script or stylesheet for hours next to a newer page.
+    """
+
+    def file_response(self, *args, **kwargs):
+        response = super().file_response(*args, **kwargs)
+        response.headers["Cache-Control"] = "no-cache"
+        return response
+
+
 def create_app(
     open_store: OpenStore = open_relate_store, expected_dataset_id: str | None = None, *, analysis_worker=None
 ) -> FastAPI:
@@ -116,7 +128,10 @@ def create_app(
         return result
 
     install_analysis_routes(app, analysis_worker)
+    from .ctx_api import install_ctx_routes
+
+    install_ctx_routes(app)
     web = Path(__file__).resolve().parents[2] / "web"
     if web.is_dir():
-        app.mount("/", StaticFiles(directory=web, html=True), name="timeline")
+        app.mount("/", RevalidatingFiles(directory=web, html=True), name="timeline")
     return app

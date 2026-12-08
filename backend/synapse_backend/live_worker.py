@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 import re
+from collections import defaultdict, deque
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -11,6 +12,10 @@ from .circuit import pack_circuit, select_circuit
 from .contracts import Span
 from .pilot import export_graph
 from .trace_text import align_tokens, node_context
+
+MAX_CONTEXT_TOKENS = 4096
+MAX_REPLY_TOKENS = 256
+MAX_TRACE_TOKENS = 768
 
 
 def render_context(tokenizer, messages):
@@ -107,6 +112,80 @@ def explanation_evidence(item):
     return {"message_excerpt": item["excerpt"]}
 
 
+def turn_influence(nodes, edges, target, turns):
+    """Project signed influence through the retained circuit onto chat turns."""
+    incoming, pending = defaultdict(list), dict.fromkeys((node.node_id for node in nodes), 0)
+    for edge in edges:
+        incoming[edge.target_id].append(edge)
+        pending[edge.source_id] += 1
+    queue = deque(node_id for node_id, count in pending.items() if count == 0)
+    influence = defaultdict(float, {target: 1.0})
+    while queue:
+        destination = queue.popleft()
+        total = sum(abs(edge.weight) for edge in incoming[destination])
+        for edge in incoming[destination]:
+            source = edge.source_id
+            if total:
+                influence[source] += influence[destination] * edge.weight / total
+            pending[source] -= 1
+            if not pending[source]:
+                queue.append(source)
+    if any(pending.values()):
+        raise RuntimeError("The retained attribution circuit contains a cycle.")
+
+    features = [defaultdict(float) for _ in turns]
+    for node in nodes:
+        if node.kind != "feature" or not influence[node.node_id]:
+            continue
+        for index, turn in enumerate(turns):
+            if turn["span"]["start"] <= node.position < turn["span"]["end"]:
+                features[index][node.layer, node.feature_index] += influence[node.node_id]
+                break
+    return [{
+        "idx": index, "role": turn["role"], "text": turn["content"],
+        "features": [{"layer": layer, "index": feature, "support": support}
+                     for (layer, feature), support in by_feature.items() if support],
+    } for index, (turn, by_feature) in enumerate(zip(turns, features, strict=True))]
+
+
+def worker_device():
+    import torch
+
+    device = torch.device(os.environ.get("SYNAPSE_LIVE_DEVICE", "cuda"))
+    if device.type == "cuda" and not torch.cuda.is_available():
+        raise RuntimeError("CUDA is unavailable on this server.")
+    if device.type == "mps" and not torch.backends.mps.is_available():
+        raise RuntimeError("MPS is unavailable on this server.")
+    return device
+
+
+class CheckedAttributionModel:
+    """Check cancellation between NNSight phases and backward batches."""
+
+    def __init__(self, model, check_cancelled):
+        self.model = model
+        self.check_cancelled = check_cancelled
+
+    def __getattr__(self, name):
+        return getattr(self.model, name)
+
+    def setup_attribution(self, *args, **kwargs):
+        check_cancelled = self.check_cancelled
+        check_cancelled()
+        context = self.model.setup_attribution(*args, **kwargs)
+        check_cancelled()
+
+        class CheckedContext:
+            def __getattr__(self, name):
+                return getattr(context, name)
+
+            def compute_batch(self, *args, **kwargs):
+                check_cancelled()
+                return context.compute_batch(*args, **kwargs)
+
+        return CheckedContext()
+
+
 class LiveWorker:
     def __init__(self, checkpoint, transcoder):
         import torch
@@ -115,7 +194,7 @@ class LiveWorker:
         self.torch = torch
         self.checkpoint = checkpoint
         self.transcoder = transcoder
-        self.device = torch.device(os.environ.get("SYNAPSE_LIVE_DEVICE", "cuda"))
+        self.device = worker_device()
         self.dtype = getattr(torch, os.environ.get("SYNAPSE_LIVE_DTYPE", "float32"))
         self.tokenizer = AutoTokenizer.from_pretrained(checkpoint, local_files_only=True)
         self.original = AutoModelForCausalLM.from_pretrained(
@@ -126,20 +205,40 @@ class LiveWorker:
     def decode(self, token):
         return self.tokenizer.decode([token], clean_up_tokenization_spaces=False)
 
-    def generate(self, tokens, count):
+    def generate(self, tokens, count, on_text=None, check_cancelled=None):
         torch = self.torch
         ids = torch.tensor([tokens], device=self.device)
+        options = {}
+        if on_text is not None:
+            from transformers import TextStreamer
+
+            class ReplyStreamer(TextStreamer):
+                def on_finalized_text(self, text, stream_end=False):
+                    if text:
+                        on_text(text)
+
+            options["streamer"] = ReplyStreamer(self.tokenizer, skip_prompt=True, skip_special_tokens=True)
+        if check_cancelled is not None:
+            from transformers import StoppingCriteria, StoppingCriteriaList
+
+            class CheckCancelled(StoppingCriteria):
+                def __call__(self, input_ids, scores, **kwargs):
+                    check_cancelled()
+                    return False
+
+            check_cancelled()
+            options["stopping_criteria"] = StoppingCriteriaList([CheckCancelled()])
         with torch.inference_mode():
             answer = self.original.generate(
                 input_ids=ids, attention_mask=torch.ones_like(ids),
-                max_new_tokens=count, do_sample=False, pad_token_id=self.tokenizer.pad_token_id,
+                max_new_tokens=count, do_sample=False, pad_token_id=self.tokenizer.pad_token_id, **options,
             )[0, len(tokens):].tolist()
         special = set(self.tokenizer.all_special_ids)
         if any(token in special for token in answer):
             answer = answer[:next(index for index, token in enumerate(answer) if token in special)]
         return answer
 
-    def prepare(self, request):
+    def prepare(self, request, on_text=None, check_cancelled=None):
         messages = [{"role": m.role, "content": m.content.strip()} for m in request.messages]
         answer = request.answer.strip() if request.answer is not None else None
         if any(token and token in content for token in self.tokenizer.all_special_tokens
@@ -148,8 +247,8 @@ class LiveWorker:
         prompt, boundaries = render_context(self.tokenizer, messages)
         encoded = self.tokenizer(prompt, add_special_tokens=False, return_offsets_mapping=True)
         tokens = encoded.input_ids
-        if len(tokens) > 384:
-            raise ValueError("This worker accepts up to 384 context tokens. Shorten the conversation.")
+        if len(tokens) > MAX_CONTEXT_TOKENS:
+            raise ValueError(f"Chat accepts up to {MAX_CONTEXT_TOKENS} context tokens. This request has {len(tokens)}.")
         turns = []
         for message, (start, end) in zip(messages, boundaries, strict=True):
             spans = [i for i, (a, b) in enumerate(encoded.offset_mapping) if a < b and a < end and b > start]
@@ -157,25 +256,37 @@ class LiveWorker:
                 raise ValueError("A turn contains no traceable tokens.")
             turns.append({**message, "span": {"start": spans[0], "end": spans[-1] + 1}})
         if answer is None:
-            answer_ids = self.generate(tokens, 48)
+            answer_ids = self.generate(tokens, MAX_REPLY_TOKENS, on_text=on_text, check_cancelled=check_cancelled)
         else:
             full = self.tokenizer.encode(prompt + answer, add_special_tokens=False)
             if full[:len(tokens)] != tokens:
                 raise ValueError("The supplied answer changes the prompt’s token boundary. Try starting with a different word.")
             answer_ids = full[len(tokens):]
-        if not answer_ids or len(answer_ids) > 96:
-            raise ValueError("Choose an answer with between 1 and 96 tokens.")
+        if not answer_ids or len(answer_ids) > MAX_REPLY_TOKENS:
+            raise ValueError(f"Choose an answer with between 1 and {MAX_REPLY_TOKENS} tokens.")
         public = {"turns": turns, "answer": self.tokenizer.decode(answer_ids),
                   "tokens": [self.decode(token) for token in answer_ids],
-                  "mode": "generated" if answer is None else "provided"}
+                  "mode": "generated" if answer is None else "provided",
+                  "reply_limit_reached": answer is None and len(answer_ids) == MAX_REPLY_TOKENS}
         return (tokens, answer_ids, turns, align_tokens(encoded.offset_mapping, boundaries)), public
 
-    def trace(self, prepared, index):
-        from circuit_tracer import ReplacementModel, attribute
-
+    def trace(self, prepared, index, reference=None, check_cancelled=None):
         tokens, answer, turns, spans = prepared
+        if reference is not None:
+            answer = reference[1]
         if not 0 <= index < len(answer):
             raise ValueError("Select a valid answer token.")
+        prefix_length = len(tokens) + index
+        if prefix_length > MAX_TRACE_TOKENS:
+            raise ValueError(f"Graph tracing accepts up to {MAX_TRACE_TOKENS} input tokens. This trace needs "
+                             f"{prefix_length}. Select an earlier token or trace a reply with less chat history.")
+
+        from circuit_tracer import ReplacementModel, attribute
+
+        if check_cancelled is None:
+            def check_cancelled():
+                pass
+
         prefix = tokens + answer[:index]
         target = answer[index]
         torch = self.torch
@@ -185,15 +296,20 @@ class LiveWorker:
             probability = logit.softmax(-1)[target].item()
         if not 0 <= probability <= 1:
             raise RuntimeError("The original model returned a non-finite target score.")
+        check_cancelled()
         if self.replacement is None:
             self.replacement = ReplacementModel.from_pretrained(
                 self.checkpoint, self.transcoder, backend="nnsight", dtype=self.dtype,
-                device=self.device, lazy_encoder=False,
+                device=self.device, lazy_encoder=False, lazy_decoder=False,
             )
-        traced = attribute(prefix, self.replacement, attribution_targets=torch.tensor([target], device=self.device),
+        check_cancelled()
+        model = CheckedAttributionModel(self.replacement, check_cancelled)
+        traced = attribute(prefix, model, attribution_targets=torch.tensor([target], device=self.device),
                            batch_size=8, max_feature_nodes=256)
+        check_cancelled()
         namespace = hashlib.sha256(f"{self.checkpoint}:{self.transcoder}".encode()).hexdigest()[:16]
         nodes, edges, output, eta = export_graph(traced, prefix, target, namespace, 0.8, 0.98)
+        check_cancelled()
         answer_text = self.decode(target)
 
         def describe(node):
@@ -213,10 +329,11 @@ class LiveWorker:
 
         return {"target": answer_text, "target_index": index, "target_probability": probability,
                 "eta": eta, "paths": paths, "evidence": evidence,
+                "influence_turns": turn_influence(nodes, edges, output, turns),
                 "circuit": select_circuit(nodes, edges, output, turns, circuit_label, describe=describe),
                 "_circuit_data": pack_circuit(nodes, edges, output, turns, circuit_label, describe)}
 
-    def explain(self, trace, evidence):
+    def explain(self, trace, evidence, check_cancelled=None):
         material = {
             "selected_reply_text": trace["target"],
             "measured_relationships_or_chat_excerpts": [explanation_evidence(item) for item in evidence],
@@ -237,7 +354,8 @@ class LiveWorker:
                 content = content.replace(token, "[control token]")
         prompt = self.tokenizer.apply_chat_template([{"role": "user", "content": content}],
                                                      tokenize=True, add_generation_prompt=True)
-        text = self.tokenizer.decode(self.generate(prompt, 112), skip_special_tokens=True).strip()
+        generated = self.generate(prompt, 112, check_cancelled=check_cancelled)
+        text = self.tokenizer.decode(generated, skip_special_tokens=True).strip()
         if not re.search(r"\w", text):
             raise RuntimeError("The explainer returned an empty response.")
         if re.search(r"\b(?:feature|token|edge|layer|position|node|weight)\s*(?:id|index|number)?\s*[#:=]?\s*[-+]?\d",
