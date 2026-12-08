@@ -1,22 +1,33 @@
+import json
+from concurrent.futures import ThreadPoolExecutor
+from threading import Event
+from types import SimpleNamespace
+
 from fastapi.testclient import TestClient
 import pytest
 
+from synapse_backend import live_worker
+from synapse_backend.analysis import Conversation
+from synapse_backend.analysis_job import AnalysisCancelled
 from synapse_backend.api import create_app
 from synapse_backend.circuit import pack_circuit, select_circuit
 from synapse_backend.contracts import Edge, Node
-from synapse_backend.live_worker import LiveWorker, explanation_evidence, project_paths, render_context
+from synapse_backend.live_worker import LiveWorker, explanation_evidence, project_paths, render_context, turn_influence
 from synapse_backend.trace_text import align_tokens, node_context
 
 
 class ExampleWorker:
-    def prepare(self, payload):
+    def prepare(self, payload, on_text=None, check_cancelled=None):
         answer = payload.answer or "Friday"
+        if on_text:
+            on_text(answer[:3])
+            on_text(answer[3:])
         return answer, {"answer": answer, "tokens": [answer], "turns": [], "mode": "provided" if payload.answer else "generated"}
 
-    def trace(self, prepared, index):
+    def trace(self, prepared, index, reference=None, check_cancelled=None):
         if index != 0:
             raise ValueError("Select a valid answer token.")
-        return {"target": prepared, "paths": [], "evidence": [
+        return {"target": reference or prepared, "paths": [], "evidence": [
             {"id": "t0", "kind": "turn", "label": "Turn 1", "detail": "Recorded turn"},
             {"id": "e0", "kind": "edge", "label": "Edge", "detail": "Local weight 1.0"},
         ]}
@@ -53,6 +64,174 @@ class CircuitWorker(ExampleWorker):
 
 
 CONTEXT = [{"role": "user", "content": "Delivery moved to Friday."}]
+
+
+@pytest.mark.parametrize(("answer_length", "reached_limit"), [(100, False), (256, True)])
+def test_chat_accepts_longer_context_and_replies(monkeypatch, answer_length, reached_limit):
+    worker = LiveWorker.__new__(LiveWorker)
+    ids = [1] * 500
+
+    class Tokenizer:
+        all_special_tokens = []
+
+        def __call__(self, prompt, **kwargs):
+            return SimpleNamespace(input_ids=ids, offset_mapping=[(i, i + 1) for i in range(len(ids))])
+
+        def decode(self, tokens, **kwargs):
+            return "x" * len(tokens)
+
+        def encode(self, prompt, **kwargs):
+            return ids + [2] * answer_length
+
+    def generate(tokens, count, on_text=None, check_cancelled=None):
+        assert tokens == ids and count == 256
+        return [2] * answer_length
+
+    worker.tokenizer = Tokenizer()
+    worker.generate = generate
+    monkeypatch.setattr(live_worker, "render_context", lambda *_: ("x" * len(ids), [(0, len(ids))]))
+    request = Conversation(messages=CONTEXT)
+    prepared, result = worker.prepare(request)
+    assert len(prepared[0]) == 500
+    assert len(result["tokens"]) == answer_length
+    assert result["reply_limit_reached"] is reached_limit
+    _, supplied = worker.prepare(Conversation(messages=CONTEXT, answer="Previously generated reply"))
+    assert len(supplied["tokens"]) == answer_length
+    assert supplied["reply_limit_reached"] is False
+    ids.extend([1] * (4097 - len(ids)))
+    with pytest.raises(ValueError, match="up to 4096 context tokens.*4097"):
+        worker.prepare(request)
+
+
+def test_trace_limit_includes_the_reply_prefix():
+    worker = LiveWorker.__new__(LiveWorker)
+    prepared = ([1] * 768, [2, 3], [], {})
+    with pytest.raises(ValueError, match="up to 768 input tokens.*769"):
+        worker.trace(prepared, 1)
+
+
+def test_streamed_chat_returns_a_traceable_session():
+    with TestClient(create_app(analysis_worker=ExampleWorker())) as api:
+        with api.stream("POST", "/api/v1/analysis/chat", json={"messages": CONTEXT}) as response:
+            assert response.headers["content-type"].startswith("application/x-ndjson")
+            first, second, final = [json.loads(line) for line in response.iter_lines()]
+        assert [first, second] == [{"text": "Fri"}, {"text": "day"}]
+        prepared = final["result"]
+        assert prepared["answer"] == "Friday"
+        assert api.post(f'/api/v1/analysis/{prepared["analysis_id"]}/trace', json={"index": 0}).status_code == 200
+        assert api.post("/api/v1/analysis/chat", json={"messages": CONTEXT, "answer": "Friday"}).status_code == 422
+
+
+def test_streamed_chat_reports_unavailable_worker(monkeypatch):
+    monkeypatch.delenv("SYNAPSE_LIVE_MODEL_DIR", raising=False)
+    with TestClient(create_app()) as api:
+        response = api.post("/api/v1/analysis/chat", json={"messages": CONTEXT})
+        assert json.loads(response.text) == {"error": "Live analysis needs a connected model worker."}
+
+
+def test_closing_chat_cancels_its_trace_without_releasing_the_running_batch():
+    started, cancelled, finish = Event(), Event(), Event()
+    old = {"X-Synapse-Chat": "a" * 32}
+    new = {"X-Synapse-Chat": "b" * 32}
+    conversation = {"messages": CONTEXT}
+    base = "/api/v1/analysis"
+
+    class Worker(ExampleWorker):
+        def trace(self, prepared, index, reference=None, check_cancelled=None):
+            started.set()
+            try:
+                for _ in range(500):
+                    check_cancelled()
+                    finish.wait(.01)
+                pytest.fail("Trace did not receive cancellation")
+            except AnalysisCancelled:
+                cancelled.set()
+                assert finish.wait(5)
+                raise
+
+    with TestClient(create_app(analysis_worker=Worker())) as api, ThreadPoolExecutor(2) as pool:
+        prepared = api.post(base, headers=old, json=conversation).json()
+        trace_url = f'{base}/{prepared["analysis_id"]}/trace'
+        assert api.post(trace_url, headers=new, json={"index": 0}).status_code == 404
+        in_flight = pool.submit(api.post, trace_url, headers=old, json={"index": 0})
+        assert started.wait(5)
+        try:
+            unrelated = api.post(base + "/cancel", headers={"X-Synapse-Chat": "c" * 32})
+            assert unrelated.json() == {"stopping": False} and not cancelled.is_set()
+            closing = pool.submit(api.post, base + "/cancel", headers=old)
+            assert cancelled.wait(5)
+            assert api.post(base, headers=new, json=conversation).status_code == 429
+            assert not closing.done()
+        finally:
+            finish.set()
+        assert closing.result(timeout=5).json() == {"stopping": False}
+        assert in_flight.result(timeout=5).status_code == 409
+        assert api.post(trace_url, headers=old, json={"index": 0}).status_code == 409
+        assert api.post(base, headers=new, json=conversation).status_code == 200
+
+
+def test_closing_chat_during_generation_drops_the_partial_session():
+    started = Event()
+    old = {"X-Synapse-Chat": "d" * 32}
+    new = {"X-Synapse-Chat": "e" * 32}
+    base = "/api/v1/analysis"
+    conversation = {"messages": CONTEXT}
+
+    class Worker(ExampleWorker):
+        def prepare(self, payload, on_text=None, check_cancelled=None):
+            if on_text:
+                on_text("A partial reply")
+                started.set()
+                for _ in range(500):
+                    check_cancelled()
+                    pause.wait(.01)
+                pytest.fail("Generation did not receive cancellation")
+            return super().prepare(payload)
+
+    pause = Event()
+    with TestClient(create_app(analysis_worker=Worker())) as api, ThreadPoolExecutor(1) as pool:
+        chat = pool.submit(api.post, base + "/chat", headers=old, json=conversation)
+        assert started.wait(5)
+        assert api.post(base + "/cancel", headers=old).json() == {"stopping": False}
+        assert [json.loads(line) for line in chat.result(timeout=5).iter_lines()] == [
+            {"text": "A partial reply"}, {"error": "This chat has been closed."},
+        ]
+        assert api.post(base, headers=old, json=conversation).status_code == 409
+        assert api.post(base, headers=new, json=conversation).status_code == 200
+
+
+def test_variant_trace_uses_the_original_reply_tokens():
+    with TestClient(create_app(analysis_worker=ExampleWorker())) as api:
+        baseline = api.post("/api/v1/analysis", json={"messages": CONTEXT, "answer": "Monday"}).json()
+        variant = api.post("/api/v1/analysis", json={"messages": CONTEXT, "answer": "Friday"}).json()
+        trace = f'/api/v1/analysis/{variant["analysis_id"]}/trace'
+        assert api.post(trace, json={"index": 0}).json()["target"] == "Friday"
+        assert api.post(trace, json={"index": 0, "reference_id": baseline["analysis_id"]}).json()["target"] == "Monday"
+        assert api.post(trace, json={"index": 0, "reference_id": "0" * 32}).status_code == 404
+
+
+def test_capabilities_requires_an_available_checkpoint(monkeypatch, tmp_path):
+    monkeypatch.setenv("SYNAPSE_LIVE_MODEL_DIR", str(tmp_path))
+    monkeypatch.setenv("SYNAPSE_LIVE_TRANSCODER", "owner/transcoder")
+    with TestClient(create_app()) as api:
+        assert api.get("/api/v1/analysis/capabilities").json() == {
+            "live": False, "reason": "The configured model checkpoint is unavailable.",
+        }
+
+
+def test_turn_influence_follows_signed_paths_and_groups_repeated_features():
+    nodes = [Node(node_id="first", kind="feature", layer=0, position=0, feature_index=10),
+             Node(node_id="repeat", kind="feature", layer=0, position=1, feature_index=10),
+             Node(node_id="later", kind="feature", layer=1, position=2, feature_index=20),
+             Node(node_id="target", kind="logit", position=2, token_id=3)]
+    edges = [Edge(source_id=source, target_id=target, weight=weight) for source, target, weight in (
+        ("first", "later", 3), ("repeat", "later", -1), ("later", "target", -2),
+    )]
+    turns = [{"role": "user", "content": "Before", "span": {"start": 0, "end": 2}},
+             {"role": "assistant", "content": "Okay", "span": {"start": 2, "end": 3}}]
+    summary = turn_influence(nodes, edges, "target", turns)
+    assert summary[0]["features"] == [{"layer": 0, "index": 10, "support": -.5}]
+    assert summary[1]["features"] == [{"layer": 1, "index": 20, "support": -1}]
 
 
 def test_branch_explanation_is_bound_to_the_current_trace():
@@ -148,7 +327,7 @@ def test_live_explainer_sends_grounded_evidence_and_rejects_numbered_labels():
         def decode(value, **_kwargs):
             return value
 
-    def generate(prompt, _limit):
+    def generate(prompt, _limit, check_cancelled=None):
         assert "River Street" in prompt
         assert "subtracts from target score" in prompt
         assert "-5.66" not in prompt and "1711" not in prompt

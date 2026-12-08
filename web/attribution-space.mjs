@@ -63,8 +63,8 @@ function createNodeCard(node, color) {
     context.fillText(caption, 384, 106);
     context.font = '36px "Segoe UI", sans-serif';
     context.fillStyle = "#a9bec9";
-    context.fillText(node.kind === "feature" ? `Layer ${node.layer ?? "?"}` : node.kind === "logit" ? "Answer token"
-      : node.kind === "embedding" ? "Input token" : "Unexplained signal", 384, 174);
+    context.fillText(node.subtitle ?? (node.kind === "feature" ? `Layer ${node.layer ?? "?"}` : node.kind === "logit" ? "Answer token"
+      : node.kind === "embedding" ? "Input token" : "Unexplained signal"), 384, 174);
     if (step >= 0) {
       context.textAlign = "left";
       context.font = '32px "Segoe UI", sans-serif';
@@ -78,8 +78,10 @@ function createNodeCard(node, color) {
 }
 
 export class AttributionSpace {
-  constructor(host, { onSelect, onFailure, onFlow, describe }) {
+  constructor(host, { onSelect, onFailure, onFlow, describe, environment = "scene", weighted = false }) {
     this.host = host;
+    this.weighted = weighted; // edge thickness and brightness, and node size, follow the measured influence
+    this.environmentStyle = environment; // "scene": the full chamber and tesseract cage; "clean": a faint floor grid only
     this.onSelect = onSelect;
     this.onFailure = onFailure;
     this.onFlow = onFlow;
@@ -262,6 +264,7 @@ export class AttributionSpace {
   buildEnvironment(radius) {
     disposeGroup(this.environment);
     const size = Math.max(16, radius * 1.65);
+    if (this.environmentStyle === "clean") return this.buildCleanEnvironment(radius);
     const positions = [];
     const bright = [];
     const segment = (array, a, b) => array.push(...a, ...b);
@@ -352,6 +355,26 @@ export class AttributionSpace {
     this.environment.add(new THREE.Points(dustGeometry, new THREE.PointsMaterial({ color: 0xb4cbd2, size: .035, transparent: true, opacity: .5, depthWrite: false })));
   }
 
+  // Only what helps reading the graph: a faint floor grid under it and a little dust for depth.
+  // No chamber walls, tesseract cage or light shafts.
+  buildCleanEnvironment(radius) {
+    const extent = Math.max(14, radius * 1.4), floor = -Math.max(9, radius * .55), step = extent / 10;
+    const grid = [];
+    for (let i = -10; i <= 10; i++) {
+      grid.push(-extent, floor, i * step, extent, floor, i * step, i * step, floor, -extent, i * step, floor, extent);
+    }
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute("position", new THREE.Float32BufferAttribute(grid, 3));
+    this.environment.add(new THREE.LineSegments(geometry, new THREE.LineBasicMaterial({ color: 0x729ca8, transparent: true, opacity: .07, depthWrite: false })));
+    const dust = [];
+    let seed = 73;
+    const random = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296);
+    for (let i = 0; i < 220; i++) dust.push((random() - .5) * extent * 2.4, (random() - .5) * extent * 1.4, (random() - .5) * extent * 2.4);
+    const dustGeometry = new THREE.BufferGeometry();
+    dustGeometry.setAttribute("position", new THREE.Float32BufferAttribute(dust, 3));
+    this.environment.add(new THREE.Points(dustGeometry, new THREE.PointsMaterial({ color: 0xb4cbd2, size: .035, transparent: true, opacity: .4, depthWrite: false })));
+  }
+
   setGraph(graph, state) {
     const graphChanged = this.graph !== graph;
     const filterKey = JSON.stringify([[...state.mutedNodes].sort(), [...state.mutedEdges].sort((a, b) => a - b)]);
@@ -413,7 +436,8 @@ export class AttributionSpace {
       mesh.visible = !muted && (!this.isolated || !flow || onFlow);
       halo.visible = mesh.visible && (selected || onFlow);
       mesh.material.opacity = focused && !onFlow ? .18 : 1;
-      mesh.scale.setScalar(selected ? 1.35 : onFlow ? 1.15 : .85);
+      const base = this.weighted && node.influence != null ? .55 + .8 * node.influence : .85;
+      mesh.scale.setScalar(selected ? Math.max(1.35, base * 1.3) : onFlow ? Math.max(1.15, base * 1.15) : base);
       halo.material.opacity = selected ? .6 : onFlow ? .2 : .04;
       halo.scale.setScalar(selected ? 1.45 : 1);
       const step = flow?.nodes.indexOf(node.id) ?? -1;
@@ -425,13 +449,23 @@ export class AttributionSpace {
       mesh.userData.evidenceId = state.nodeEvidence.get(node.id);
       card.faces.forEach(face => { face.userData.evidenceId = mesh.userData.evidenceId; });
     }
-    this.edges.forEach(({ line, arrow, ribbon, index }) => {
+    this.edges.forEach(({ line, arrow, ribbon, index, share }) => {
       const selected = state.selectedEdge === index;
       const muted = state.mutedEdges.has(index);
       const onFlow = this.flowEdges.has(index);
       line.visible = !muted && (!this.isolated || !flow || onFlow);
-      arrow.visible = line.visible && (!focused || onFlow);
+      if (this.weighted) {
+        // Every link stays visible; a stronger influence is thicker and brighter. The pinned flow stands out on top.
+        arrow.visible = line.visible && (onFlow || (!focused && share > .35));
+        ribbon.visible = line.visible;
+        ribbon.material.opacity = onFlow ? .95 : (focused ? .06 + .3 * share : .1 + .6 * share);
+        line.material.opacity = selected ? 1 : onFlow ? .85 : .05 + .25 * share;
+        arrow.material.opacity = onFlow ? 1 : .2 + .5 * share;
+        arrow.scale.setScalar(onFlow ? 1.6 : .7 + .6 * share);
+        return;
+      }
       ribbon.visible = line.visible && onFlow;
+      arrow.visible = line.visible && (!focused || onFlow);
       line.material.opacity = selected ? 1 : onFlow ? .85 : focused ? .035 : .22;
       arrow.material.opacity = onFlow ? 1 : .35;
       arrow.scale.setScalar(onFlow ? 1.6 : 1);
@@ -555,7 +589,9 @@ export class AttributionSpace {
     if (!this.nodes.some(({ node }) => node.kind !== "embedding" && node.kind !== "logit")) sphere.dispose();
     if (!this.nodes.length) ring.dispose();
     const cone = new THREE.ConeGeometry(.075, .22, 6);
+    const strongest = Math.max(1e-12, ...this.graph.edges.map(edge => Math.abs(edge.weight) || 0));
     this.graph.edges.forEach((edge, index) => {
+      const share = Math.min(1, Math.abs(edge.weight) / strongest) || 0;
       const a = this.positions.get(edge.source_id);
       const b = this.positions.get(edge.target_id);
       if (!a || !b) return;
@@ -572,7 +608,7 @@ export class AttributionSpace {
       const arrow = new THREE.Mesh(cone, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: .5 }));
       arrow.position.copy(curve.getPoint(.8));
       arrow.quaternion.setFromUnitVectors(UP, curve.getTangent(.8).normalize());
-      const ribbon = new THREE.Mesh(new THREE.TubeGeometry(curve, 32, .025, 5, false), new THREE.MeshBasicMaterial({
+      const ribbon = new THREE.Mesh(new THREE.TubeGeometry(curve, 32, this.weighted ? .012 + .05 * share : .025, 5, false), new THREE.MeshBasicMaterial({
         color, transparent: true, opacity: .85,
       }));
       // Preserve dashed negative edges even on the highlighted ribbon.
@@ -585,7 +621,7 @@ export class AttributionSpace {
       }
       ribbon.visible = false;
       this.graphGroup.add(line, arrow, ribbon);
-      this.edges.push({ edge, index, line, curve, arrow, ribbon });
+      this.edges.push({ edge, index, line, curve, arrow, ribbon, share });
     });
     if (!this.edges.length) cone.dispose();
     const particles = new Float32Array(18);
@@ -624,13 +660,13 @@ export class AttributionSpace {
       .find(({ object }) => !this.state.mutedEdges.has(object.userData.edgeIndex))?.object;
   }
 
-  reset(animate = true) {
+  reset(animate = true, fit = 1) {
     this.stopFollowing();
     this.setNavigation("orbit");
-    this.framePoints([...this.positions.values()], animate);
+    this.framePoints([...this.positions.values()], animate, fit);
   }
 
-  framePoints(points, animate = true) {
+  framePoints(points, animate = true, fit = 1) {
     if (!points.length) return;
     const box = new THREE.Box3().setFromPoints(points);
     const center = box.getCenter(new THREE.Vector3());
@@ -638,7 +674,7 @@ export class AttributionSpace {
     const tangent = Math.tan(THREE.MathUtils.degToRad(23));
     // Include room for node labels and the top/bottom camera controls.
     const usableAspect = Math.max(.25, this.camera.aspect * .76);
-    const distance = Math.max(8, (size.y + 5) / (tangent * 1.35), (size.x + 5) / (2 * tangent * usableAspect)) + size.z / 2 + 2;
+    const distance = (Math.max(8, (size.y + 5) / (tangent * 1.35), (size.x + 5) / (2 * tangent * usableAspect)) + size.z / 2 + 2) * fit;
     this.controls.maxDistance = Math.max(120, distance * 2);
     this.travel(center.clone().add(new THREE.Vector3(distance * .28, distance * .22, distance)), center, animate);
   }

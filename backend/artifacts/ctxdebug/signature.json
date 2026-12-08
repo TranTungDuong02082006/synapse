@@ -1,0 +1,21 @@
+{
+ "train_families": "discovery",
+ "test_families": "holdout",
+ "stale": 69,
+ "updated": 103,
+ "features_with_weight": 413,
+ "auroc": 0.705220205431265,
+ "ci": [
+  0.6199521598424089,
+  0.7839454059378078
+ ],
+ "permutation_p": 0.0004997501249375312,
+ "structural_best_auroc": {
+  "n_after": 0.6656817222456732,
+  "n_before": 0.5519206416209371,
+  "recap_before": 0.590263120866751,
+  "ack_mentions_old": 0.5155480512171099,
+  "correction_ack_mentions_new": 0.5441817925988461
+ },
+ "note": "Structural predictors are scored in their best direction, which favours them."
+}

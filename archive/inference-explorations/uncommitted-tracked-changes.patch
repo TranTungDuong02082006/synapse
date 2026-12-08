@@ -1,0 +1,623 @@
+diff --git a/backend/README.md b/backend/README.md
+index 4eaf95b..a859c2b 100644
+--- a/backend/README.md
++++ b/backend/README.md
+@@ -34,8 +34,466 @@ Run the API and contract tests:
+ uv run --locked --project backend pytest backend/tests -q
+ ```
+ 
++## Shipment discovery baseline
++
++From the repository root, generate the locked discovery and holdout manifest.
++
++```sh
++PYTHONPATH=backend uv run --locked --project backend python -m synapse_backend.shipping_baseline \
++  manifest --seed 41 --output data/metrics/shipping-4b/manifest.json
++```
++
++On the CUDA host, install the AI dependencies into the backend environment and run discovery.
++The default checkpoint is the pinned Gemma 3 4B IT Transformers revision, with BF16 and greedy decoding.
++
++```sh
++uv sync --locked --project backend
++uv pip install --python backend/.venv/bin/python -r backend/requirements-ai.txt
++PYTHONPATH=backend UV_NO_SYNC=1 uv run --locked --project backend python -m synapse_backend.shipping_baseline run \
++  --manifest data/metrics/shipping-4b/manifest.json \
++  --output data/metrics/shipping-4b/discovery-baseline.json
++```
++
++For a mounted checkpoint, pass `--model-dir` and its source `--model-revision`.
++The report records generated calls, counts by family and approval state, candidate service logits,
++and a pair-outcome table for each service direction. It scores discovery only. The logit probe uses the shared
++prefix of the two canonical calls, and generation uses the original prompt. The report preserves
++both input token sequences for the tracing stage.
++
++The CPU API exposes `/api/v2/health`, `/api/v2/study` and `/api/v2/cases/{case_id}`.
++Set `SYNAPSE_INFERENCE_STORE` when the Database reader and a verified v2 store are available.
++The contract tests inject a reader, so they run without model weights or a Relate store.
++
++### Verify a v2 bundle
++
++```sh
++PYTHONPATH=backend uv run --locked --project backend python -m synapse_backend.verify_inference_bundle \
++  path/to/bundle
++```
++
++Use `--release` to require measured provenance. For measured studies, each log supplies its
++`input_token_ids` or references them by checksum in `run_config.input_token_ids_by_sha256`.
++The validator checks that the checksums, prompt identity, graph paths, feature sites and
++the parsed calls agree with the records in the bundle.
++
++### Export the first discovery trace pair
++
++After the baseline report identifies eligible pairs, run this on the CUDA host.
++The exporter traces both service tokens in the same forward/backward attribution graph.
++
++```sh
++PYTHONPATH=backend UV_NO_SYNC=1 uv run --locked --project backend python -m synapse_backend.shipping_trace \
++  --manifest data/metrics/shipping-4b/manifest.json \
++  --baseline data/metrics/shipping-4b/discovery-baseline.json \
++  --output data/metrics/shipping-4b/discovery-trace-pair.json \
++  --transcoder mwhanna/gemma-scope-2-4b-it/transcoder_all/width_16k_l0_small \
++  --transcoder-revision 0d7511af6678cbc2004ec0695c750a63fe833a0b
++```
++
++Use `--pair-index` to choose another eligible discovery pair. For mounted weights,
++provide `--model-dir` and the same `--model-revision` as the baseline. The intermediate
++report contains both trace targets, signed paths, candidate sites and peak VRAM by case.
++Paths use incoming edge magnitudes for normalization and retain the product's sign.
++The intervention stage uses this report alongside the baseline. With `--all-discovery`, the
++same command traces every eligible stale case and every correct discovery case with a probe.
++Use a new output path, for example `discovery-traces.json`.
++
++For a CUDA runtime check after a failed discovery gate, replace pair selection with
++`--diagnostic-case-id <discovery-case-id>`. The case must have a valid generated call and
++both measured logit targets. The output is tagged `diagnostic_trace`; the study lock accepts
++discovery trace outputs from the pair or cohort commands.
++
++### Lock and run the shipment pilot
++
++The CPU lock ranks one `approval_end` feature by positive support on sticky-old discovery
++twins and subtracts votes from traced correct cases. It records coverage, the source of the
++single-case comparator, and the exact input artifact hashes. The lock opens full-cohort runs
++when the top feature has support in at least two discovery families, there is a traced correct
++case, and the single-case comparator selects a distinct feature. A blocked lock can still run
++the single-case hook smoke when a graph feature exists.
++
++```sh
++run_dir=data/metrics/shipping-4b
++PYTHONPATH=backend uv run --locked --project backend python -m synapse_backend.shipping_pilot lock \
++  --manifest "$run_dir/manifest.json" --baseline "$run_dir/discovery-baseline.json" \
++  --traces "$run_dir/discovery-traces.json" --output "$run_dir/pilot-lock.json" \
++  --factor 0.5 --random-seeds 19 27
++```
++
++On the CUDA host, run the smoke first. The runner compares identical input and output token IDs
++and baseline logits for the no-op and restored passes, and records the actual change made by the
++patch. The patch uses the Gemma Scope output tensor after `post_feedforward_layernorm`. For
++matched random, each candidate must be in the same layer and position and have a delta norm
++within 25% of the graph-selected patch on that case. An unmatched run explicitly references
++its unmodified baseline log. If GPU memory is shared, check free memory before loading weights.
++
++```sh
++run_dir=data/metrics/shipping-4b
++nvidia-smi --query-gpu=name,memory.total,memory.free,driver_version --format=csv
++PYTHONPATH=backend UV_NO_SYNC=1 uv run --locked --project backend python -m synapse_backend.shipping_pilot run \
++  --manifest "$run_dir/manifest.json" --baseline "$run_dir/discovery-baseline.json" \
++  --traces "$run_dir/discovery-traces.json" --lock "$run_dir/pilot-lock.json" \
++  --cohort smoke --output "$run_dir/pilot-smoke.json"
++```
++
++Run the same command separately with `--cohort discovery` and `--cohort holdout`, writing
++`pilot-discovery.json` and `pilot-holdout.json`. Inspect discovery comparison and coverage
++before running holdout, then pass `--discovery-report "$run_dir/pilot-discovery.json"`.
++To revise the study after opening holdout, lock a cohort with new prompt families. The report
++includes family-level counts, paired rescues, invalid and unavailable runs, and failure bounds
++for missing results. The 40-case study supports descriptive pilot results.
++
++```sh
++run_dir=data/metrics/shipping-4b
++PYTHONPATH=backend uv run --locked --project backend python -m synapse_backend.shipping_bundle \
++  --manifest "$run_dir/manifest.json" --baseline "$run_dir/discovery-baseline.json" \
++  --traces "$run_dir/discovery-traces.json" --lock "$run_dir/pilot-lock.json" \
++  --discovery "$run_dir/pilot-discovery.json" --holdout "$run_dir/pilot-holdout.json" \
++  --study-id shipment-4b-pilot-01 --output "$run_dir/bundle"
++```
++
++The bundler verifies the published v2 ranking selects the same feature as the locked pilot.
++If the two rankings disagree, retain the offline reports for contract review. The API still
++requires the Database reader and a verified Relate store for the release.
++Pilot counts in `run_config.shipment_pilot` define a rescue as a valid wrong service becoming
++correct. The published v2 overview counts every baseline run that failed to produce the correct
++service in its rescue denominator.
++
+ ## Offline pilot
+ 
++### Recap study and Relate ranking
++
++The separate recap study screens where an earlier proposal is quoted after its approval
++decision. It uses 60 discovery and 60 holdout cases. The published v2 shipment bundle
++continues to use its original source and intervention-site contract.
++
++```sh
++run_dir=data/metrics/shipping-recap-v1
++PYTHONPATH=.:backend uv run --locked --project backend python -m synapse_backend.shipping_baseline \
++  manifest --suite recap --seed 41 --output "$run_dir/manifest.json"
++```
++
++Run discovery with the mounted/pinned 4B weights using the baseline command above. Retain
++`discovery.json` as the baseline artifact. The report needs six eligible recap pairs across
++three families and both directions before `shipping_trace --recap-discovery` will trace the
++cohort. Use `--recap-pair-index 0` for a one-pair CUDA diagnostic. Adding
++`--recap-service-diagnostic` inspects the quoted proposal token and produces a diagnostic
++artifact that cannot unlock holdout. The separate `--recap-decision-diagnostic` checks a
++generated decision prefix. That hook compares the actual cached input tokens against the
++recorded prefix and records a skipped hook if the sequence diverges. Both additional
++anchors are restricted to one-pair diagnostics.
++
++```sh
++run_dir=data/metrics/shipping-recap-v1
++PYTHONPATH=.:backend uv run --locked --project backend python -m synapse_backend.shipping_recap \
++  --manifest "$run_dir/manifest.json" --baseline "$run_dir/discovery.json" \
++  --traces "$run_dir/diagnostic-recap-service.json" --store "$run_dir/recap-service.rl" \
++  --site recap_service --output "$run_dir/recap-service-lock.json"
++PYTHONPATH=.:backend uv run --locked --project backend python -m graph.recap \
++  "$run_dir/recap-service.rl" --lock "$run_dir/recap-service-lock.json"
++```
++
++Pass `--candidate <candidate-id>` to the read-only query to inspect the case, source, signed
++path reference, and target service behind a ranking. Set `RELATE` if the CLI is outside PATH.
++The lock also records the comparator based on the same retained features ranked by activation,
++with the graph relationships excluded. For an eligible full discovery cohort, use
++`--site prefill_end` or `--site status_token` and pass the resulting lock to
++`shipping_pilot run`. Recap holdout requires a measured discovery rescue on both twins.
++
++The single-pair contrast diagnostic reads both signed logit edges for each candidate.
++Relate ranks by `Ground contribution - Express contribution`. The control ranks the same
++eligible features by absolute activation. The runner amplifies either selected feature
++under the exact-token prefix guard.
++
++```sh
++run_dir=data/metrics/shipping-recap-v1
++PYTHONPATH=.:backend uv run --locked --project backend python -m synapse_backend.shipping_contrast rank \
++  --manifest "$run_dir/manifest.json" --baseline "$run_dir/discovery.json" \
++  --wide "$run_dir/diagnostic-trace-wide.json" --decision "$run_dir/diagnostic-decision-prefix.json" \
++  --factor 2.6 --store "$run_dir/contrast-calibrated.rl" --output "$run_dir/contrast-calibrated-lock.json"
++PYTHONPATH=.:backend UV_NO_SYNC=1 uv run --locked --project backend python -m synapse_backend.shipping_contrast measure \
++  --manifest "$run_dir/manifest.json" --baseline "$run_dir/discovery.json" \
++  --wide "$run_dir/diagnostic-trace-wide.json" --decision "$run_dir/diagnostic-decision-prefix.json" \
++  --lock "$run_dir/contrast-calibrated-lock.json" --checkpoint "$GEMMA_CHECKPOINT_DIR" \
++  --output "$run_dir/contrast-calibrated.json"
++```
++
++The 2.6 amplification is calibrated on this diagnostic pair. For a fixed-configuration
++transfer check, add `--transfer` and use a fresh output filename. This excludes the calibration
++pair and evaluates the rest of discovery.
++
++### Bidirectional shipment intervention study
++
++The study tests whether multi-step attribution helps choose an internal intervention
++for Gemma when the two booking records disagree. It uses the existing recap manifest,
++with 60 discovery cases and 60 cases from separate holdout families. Screening and
++ranking can run on CPU. Trace export and intervention replay require the checkpoint
++and CUDA runtime recorded in the discovery artifact. Set `RELATE` to the CLI path
++if it is outside `PATH`.
++
++```sh
++export PYTHONPATH=.:backend
++run_dir=data/metrics/shipping-recap-v1
++study_dir="$run_dir/directional-v1"
++python -m synapse_backend.shipping_directional screen \
++  --manifest "$run_dir/manifest.json" --baseline "$run_dir/discovery.json"
++python -m synapse_backend.shipping_trace --directional-discovery \
++  --manifest "$run_dir/manifest.json" --baseline "$run_dir/discovery.json" \
++  --model-dir "$GEMMA_CHECKPOINT_DIR" --model-revision 093f9f388b31de276ce2de164bdc2081324b9767 \
++  --transcoder mwhanna/gemma-scope-2-4b-it/transcoder_all/width_16k_l0_small \
++  --transcoder-revision 0d7511af6678cbc2004ec0695c750a63fe833a0b \
++  --batch-size 4 --max-feature-nodes 256 --node-threshold 0.8 --edge-threshold 0.98 \
++  --output "$study_dir/discovery-traces.json"
++python -m synapse_backend.shipping_directional lock \
++  --manifest "$run_dir/manifest.json" --baseline "$run_dir/discovery.json" \
++  --traces "$study_dir/discovery-traces.json" --store "$study_dir/discovery.rl" \
++  --output "$study_dir/selection.json"
++python -m synapse_backend.shipping_directional measure --split discovery \
++  --manifest "$run_dir/manifest.json" --baseline "$run_dir/discovery.json" \
++  --traces "$study_dir/discovery-traces.json" --store "$study_dir/discovery.rl" \
++  --lock "$study_dir/selection.json" --checkpoint "$GEMMA_CHECKPOINT_DIR" \
++  --output "$study_dir/discovery"
++python -m synapse_backend.shipping_directional measure --split holdout \
++  --manifest "$run_dir/manifest.json" --baseline "$run_dir/discovery.json" \
++  --traces "$study_dir/discovery-traces.json" --store "$study_dir/discovery.rl" \
++  --lock "$study_dir/selection.json" --checkpoint "$GEMMA_CHECKPOINT_DIR" \
++  --discovery-results "$study_dir/discovery/results.json" --output "$study_dir/holdout"
++```
++
++Use the installed research environment for these commands. The archived run used
++Torch 2.8.0+cu128, Transformers 4.57.3, Circuit Tracer 0.5.4, and NNsight 0.8.3.
++
++Trace export attributes and prunes each service logit independently, then joins the
++two graphs by their model coordinates. The feature budget applies to each logit.
++Relate ranks both candidates from a shared decision-token layer for each observed
++service. The graph score includes signed paths of one to three edges to the two
++service logits. The direct attribution control uses one-edge contributions.
++Scores average families equally and subtract the contribution on correct discovery
++calls from the contribution on incorrect calls. A candidate needs evidence from at
++least two error families and two correct-call families for that direction.
++
++Both arms see the original prompt and use the same verified generated token.
++The runner matches the post-cast L2 perturbation within 10% and caps amplification
++at 2.0. Unmatched cases keep the original output in both arms. The same applies
++when the records agree or the baseline probe disagrees with the generated call.
++The report keeps attempted generations, observed perturbations, coverage, timings,
++and outcomes by family and direction. It also scores one retrieved-context
++generation and the deterministic Relate `active_service` query.
++
++Holdout requires a discovery rescue in each direction, zero losses on originally
++correct calls, and successful zero-dose and hook-removal checks in both directions.
++Holdout reports the paired difference in correct calls and an exact one-sided
++sign-flip test over family-level differences. The graph advantage criterion
++requires the safety and rescue gate, more rescues than direct attribution, and a
++positive paired difference at the locked 0.05 threshold.
++
++### Relate application-context baseline
++
++The application store contains the supplied conversation turns, the recorded approval
++tool result and the model's generated booking call. The booking calls are proposals in
++the study. The audit query derives the active service from the approval and booking
++records, then compares it with the recorded proposal.
++
++```sh
++run_dir=data/metrics/shipping-recap-v1
++PYTHONPATH=.:backend uv run --locked --project backend python -m graph.shipment_context build \
++  --manifest "$run_dir/manifest.json" --baseline "$run_dir/discovery.json" \
++  --store "$run_dir/context-only.rl" --output "$run_dir/context-only.json"
++PYTHONPATH=.:backend uv run --locked --project backend python -m graph.shipment_context show \
++  --store "$run_dir/context-only.rl" --case-id recap-customs-copy-reverse-rejected
++PYTHONPATH=.:backend UV_NO_SYNC=1 uv run --locked --project backend python -m synapse_backend.shipping_context \
++  --manifest "$run_dir/manifest.json" --baseline "$run_dir/discovery.json" \
++  --context "$run_dir/context-only.json" --checkpoint "$GEMMA_CHECKPOINT_DIR" \
++  --output "$run_dir/context-replay.json"
++```
++
++The replay uses the stored conversation facts and the same Gemma checkpoint and decoding.
++`retrieved-context` passes the confirmed booking, proposed change and approval result.
++`resolved-context` also passes the active service computed by the Relate query. Both
++score the model's generated call. The replay evaluates discovery only.
++
++### Partial inference rollback on CPU
++
++The local prototype tests whether Relate can select one component to remove from a
++three-part inference patch. A small deterministic network recomputes the shipment
++decision with each requested set of edits. Its weights and cases are synthetic.
++This exercise uses Relate v1.2.0 and runs without model downloads, GPU access, or
++an external booking tool.
++
++From the repository root, set `RELATE` to the CLI path if it is outside `PATH`.
++
++```sh
++export PYTHONPATH=.:backend
++run_dir=$(mktemp -d)
++uv run --locked --project backend python -m synapse_backend.shipping_rollback select --output-dir "$run_dir"
++uv run --locked --project backend python -m synapse_backend.shipping_rollback evaluate --output-dir "$run_dir"
++```
++
++With the backend dependencies already installed, the same commands can run with
++`python3 -m synapse_backend.shipping_rollback` in place of the `uv run` invocation.
++
++`select` creates `discovery.rl` and locks each method's top choice in `selection.json`.
++Cypher combines signed direct and two-hop paths from each intervention site to the
++decision margin across discovery families. The report includes the raw path weights,
++case IDs, layer and position behind the Relate choice. The same report shows the
++application context and before-and-after calls. That control sees every changed
++call and has no component-specific evidence, so tied edits use the first edit ID.
++The other controls rank by activation change relative to the baseline margin or use
++only the signed direct edge to the decision.
++
++`evaluate` checks the selection against the store and refreshes the baseline and
++full patch in each split. It exhaustively tries the three removals on discovery
++for reference and runs one locked removal per method on held-out families.
++`evaluation.json` records the three outputs and a common input hash per case, kept
++repairs, restored regressions and any remaining or new regressions. Results from
++the fixture verify the protocol. The effect on a trained model requires a separate
++multi-edit experiment with the pinned checkpoint and transcoder.
++
++### RAVEL partial rollback on Gemma 3 4B IT
++
++Download [`data.tgz` from the pinned RAVEL revision](https://raw.githubusercontent.com/explanare/ravel/e421fc9e132b3613b1d0020f856d539217fb30ca/data.tgz)
++as `ravel-original.tgz`. The runner verifies its SHA-256 against the pinned archive.
++Provide the local Gemma 3 4B IT Transformers snapshot at revision
++`093f9f388b31de276ce2de164bdc2081324b9767`. Use the AI environment described above
++and the pinned Gemma Scope 2 cache. Set `HF_HOME` to the cache root if needed.
++
++```sh
++export PYTHONPATH=.:backend
++run_dir=$(mktemp -d)
++python -m synapse_backend.ravel_validation manifest --mode smoke \
++  --archive ravel-original.tgz --output "$run_dir/smoke-manifest.json"
++python -m synapse_backend.ravel_validation measure --max-gpu-mib 20000 \
++  --archive ravel-original.tgz --manifest "$run_dir/smoke-manifest.json" \
++  --checkpoint "$GEMMA_CHECKPOINT_DIR" --output "$run_dir/smoke"
++python -m synapse_backend.ravel_validation manifest --mode validation \
++  --archive ravel-original.tgz --output "$run_dir/validation-manifest.json"
++python -m synapse_backend.ravel_validation measure --max-gpu-mib 20000 \
++  --archive ravel-original.tgz --manifest "$run_dir/validation-manifest.json" \
++  --checkpoint "$GEMMA_CHECKPOINT_DIR" --output "$run_dir/validation"
++```
++
++The validation manifest samples 24 train pairs and 48 validation pairs per city
++attribute, with seed 41 and the authors' entity and template split assignments.
++It contains 1,728 validation queries across six attributes. The smoke manifest
++uses two pairs per attribute and split. Both omit the test split.
++
++For each attribute, the fixed patch recipe picks the feature with largest mean
++absolute donor–base activation difference on train in each of three equally
++spaced layers. It writes all six component lists to `patches.json` before running
++validation. Each component replaces one activation with its clean donor value at
++the final entity token. The runner groups up to four donor–base pairs per batch.
++Every validation query uses the same base tokens across the unedited model, full
++patch and three individual removals. The first batch per patch also verifies an
++exact self-swap and reruns the baseline after removing the hooks.
++
++This diagnostic uses RAVEL's target and preservation labels. Raw prompt completion,
++multi-token answer matching and paired sampling are specific to this Gemma adapter.
++The reports include raw outputs, checksummed inputs, hook deltas, Cause and Isolation
++counts, and additional counts limited to cases the unedited model answered correctly.
++A removal is marked usable if it keeps every observed target repair, restores at
++least one regression, and introduces zero additional collateral errors among
++baseline-correct cases. `summary.json` counts all six patches and records the peak
++PyTorch reserved GPU memory. Results measure rollback feasibility for this fixed patch recipe.
++
++### Lock and compare rollback methods on RAVEL test
++
++Use the same pinned NVIDIA environment and the completed **validation** run above. The
++selection command verifies the upstream archive, manifest, per-case scoring and patch
++components. It stops before accessing test when validation contains no usable removal.
++
++```sh
++python -m synapse_backend.ravel_rollback select --archive ravel-original.tgz \
++  --manifest "$run_dir/validation-manifest.json" --validation "$run_dir/validation" \
++  --checkpoint "$GEMMA_CHECKPOINT_DIR" --max-gpu-mib 20000 --output-dir "$run_dir/rollback"
++python -m synapse_backend.ravel_rollback evaluate --archive ravel-original.tgz \
++  --checkpoint "$GEMMA_CHECKPOINT_DIR" --max-gpu-mib 20000 --output-dir "$run_dir/rollback"
++```
++
++The four methods share the same three components and validation cases. Relate's
++application control ranks all three observed removals by fewest repairs lost, fewest
++new errors, then most regressions restored. The remaining methods use the same
++signed local probes around the full patch. The activation control uses edit size and
++margin. The direct attribution control uses only the edit-to-output edge. Synapse also
++uses paths through later edited sites. The probes compare a pair of observed answer
++tokens at their first divergence with a common prefix. Their weights are local
++approximations. The test uses freshly generated answers and the original RAVEL labels
++with the same Gemma adapter as validation. The selection records all exclusions and
++traced cohort counts, including cases without a two-token contrast.
++
++Only the locked choices run on test, at one removal per method and patch. Methods
++that choose the same component share one measured replay. `evaluation.json` contains
++per-patch and aggregate results, case outputs, and the selection and test-manifest
++digests. Its comparison reports an advantage only when Synapse restores more regressions,
++keeps at least as many repairs and adds no more collateral errors. These are descriptive
++results over the measured patches.
++
++For the CPU demo, set `SYNAPSE_ROLLBACK_DIR="$run_dir/rollback"` before starting the
++backend, then open **Analyze → Review a patch rollback**. The panel can also read the
++synthetic CPU output directory produced by `shipping_rollback`, with the fixture and
++its weaker application control labeled explicitly.
++
++### IFEval composition feasibility on Phi-3 Mini
++
++This development pilot uses the public data and two edits from [Stolfo et al., §6](https://arxiv.org/html/2410.12877#S6).
++It measures whether a format and length patch can be usefully rolled back one edit at a time.
++It uses the official IFEval constraint checkers. The study keeps original prompt IDs together,
++reserves holdout IDs and writes only fit and development examples into manifests.
++
++From the repository root, use a temporary study directory and a research Python environment
++with the project's Torch and Transformers, plus the official checker's dependencies below.
++The scorer's Python files and all dataset files are checked against pinned SHA-256 digests.
++
++```sh
++export PYTHONPATH=.:backend
++ifeval_run=$(mktemp -d)
++ifeval_ms=9dac937ef6fc3e483b1efc13863deeb03ec38dbe
++ifeval_google=3f50d68e50ea49b01f476b4ff77fa473168a9dd7
++for path in data/format/ifeval_single_instr_format.jsonl data/format/ifeval_augmented_filtered.jsonl data/ifeval_wo_instructions.jsonl; do
++  mkdir -p "$ifeval_run/steering/$(dirname "$path")"
++  curl -fsSL "https://raw.githubusercontent.com/microsoft/llm-steer-instruct/$ifeval_ms/$path" \
++    -o "$ifeval_run/steering/$path"
++done
++mkdir -p "$ifeval_run/scorer/instruction_following_eval"
++for file in instructions_registry.py instructions.py instructions_util.py; do
++  curl -fsSL "https://raw.githubusercontent.com/google-research/google-research/$ifeval_google/instruction_following_eval/$file" \
++    -o "$ifeval_run/scorer/instruction_following_eval/$file"
++done
++python -m pip install absl-py langdetect==1.0.9 immutabledict==4.2.1 nltk==3.9.2
++export NLTK_DATA="$ifeval_run/nltk"
++python -m nltk.downloader -d "$NLTK_DATA" punkt_tab
++
++hf download microsoft/Phi-3-mini-4k-instruct --revision f39ac1d28e925b323eae81227eaba4464caced4e \
++  --include '*.safetensors' '*.json' '*.model' --local-dir "$ifeval_run/phi3"
++
++python -m synapse_backend.ifeval_rollback manifest --mode smoke \
++  --source "$ifeval_run/steering" --output "$ifeval_run/smoke-manifest.json"
++python -m synapse_backend.ifeval_rollback measure --source "$ifeval_run/steering" \
++  --evaluator "$ifeval_run/scorer" --manifest "$ifeval_run/smoke-manifest.json" \
++  --checkpoint "$ifeval_run/phi3" --device cuda --dtype bfloat16 --max-gpu-mib 20000 \
++  --output "$ifeval_run/smoke"
++```
++
++Use `--mode feasibility` and a new manifest and output path for the full development run.
++For a local Apple GPU smoke, use `--device mps --dtype float16` and omit the CUDA memory cap.
++Keep reports from different devices and modes as separate runs.
++
++| Choice | Pilot protocol |
++| --- | --- |
++| Prompts | Use Microsoft's composition inputs and append the published seeded at-most sentence instruction to the actual input. Fit and development keys are disjoint. |
++| Format edit | Compute the paired mean direction on fit prompts and project the residual onto the corresponding instructed mean at fixed layer 16. |
++| Length edit | Add a unit conciseness direction at layer 12, scaled by 20, using fit pairs with the fixed conciseness prompt. |
++| Replay | Use one HF greedy decoder and identical prompt tokens for baseline, full patch and both removals. Check zero-strength and hook removal once per patch. |
++| Scoring | Use the pinned IFEval checkers for the format and sentence constraints. A usable removal restores at least one regression, keeps every repair, and creates no new regression on previously stable checks. |
++
++The fixed layers, fit caps, ID split, HF decoder and strict scoring define this pilot's
++protocol. The published paper selected layers per instruction and reported a different
++evaluation. Each run writes direction fingerprints, per-patch outputs with token hashes,
++and a summary with cohort counts and exclusions. A smoke report verifies wiring on four
++cases. The full development report establishes how many patch combinations can support a
++held-out comparison.
++
++### Color-update pilot
++
+ Use Python 3.12 on a CUDA machine with access to the Gemma weights. Install the AI dependencies in a separate environment from the API. On Kaggle, add Google's Gemma 3 1B IT **Transformers** version 1 as a model input and use the mounted directory containing `config.json` and the Safetensors shards. The mounted checkpoint can be loaded without an `HF_TOKEN`. The runner downloads the public Gemma Scope 2 transcoder separately.
+ 
+ ```sh
+diff --git a/backend/synapse_backend/api.py b/backend/synapse_backend/api.py
+index b1aca76..85c2d0c 100644
+--- a/backend/synapse_backend/api.py
++++ b/backend/synapse_backend/api.py
+@@ -29,6 +29,15 @@ class ReadStore(Protocol):
+ OpenStore = Callable[[], AbstractContextManager[ReadStore]]
+ 
+ 
++class ReadStudy(Protocol):
++    def health(self) -> dict: ...
++    def get_study(self) -> dict: ...
++    def get_case(self, case_id: str) -> dict | None: ...
++
++
++OpenStudy = Callable[[], AbstractContextManager[ReadStudy]]
++
++
+ class ApiError(Exception):
+     def __init__(self, status: int, code: str, message: str):
+         super().__init__(message)
+@@ -47,13 +56,24 @@ def open_relate_store() -> AbstractContextManager[ReadStore]:
+     return open_store(Path(path))
+ 
+ 
++def open_inference_store() -> AbstractContextManager[ReadStudy]:
++    path = os.environ.get("SYNAPSE_INFERENCE_STORE")
++    if not path:
++        raise RuntimeError("SYNAPSE_INFERENCE_STORE is missing")
++    opener = getattr(import_module("graph.inference_v2"), "open_study", None)
++    if opener is None:
++        raise RuntimeError("The inference graph adapter is missing")
++    return opener(Path(path))
++
++
+ def validate_id(value: str) -> None:
+     if not ID_PATTERN.fullmatch(value):
+         raise ApiError(400, "invalid_id", "The supplied ID is invalid.")
+ 
+ 
+ def create_app(
+-    open_store: OpenStore = open_relate_store, expected_dataset_id: str | None = None, *, analysis_worker=None
++    open_store: OpenStore = open_relate_store, expected_dataset_id: str | None = None, *,
++    analysis_worker=None, open_study: OpenStudy = open_inference_store,
+ ) -> FastAPI:
+     app = FastAPI(title="Synapse API", version="1")
+ 
+@@ -78,6 +98,14 @@ def create_app(
+             LOGGER.warning("Synapse store unavailable", exc_info=True)
+             raise ApiError(503, "store_unavailable", "The dataset is not ready.") from None
+ 
++    def query_study(operation):
++        try:
++            with open_study() as reader:
++                return operation(reader)
++        except (OSError, ImportError, RuntimeError):
++            LOGGER.warning("Synapse inference study unavailable", exc_info=True)
++            raise ApiError(503, "store_unavailable", "The study is not ready.") from None
++
+     @app.get("/healthz", response_model=Health)
+     def health():
+         return query(lambda _store, dataset_id: {"status": "ready", "dataset_id": dataset_id})
+@@ -115,6 +143,33 @@ def create_app(
+             raise ApiError(404, "circuit_not_found", "The case or connected node does not exist.")
+         return result
+ 
++    @app.get("/api/v2/health")
++    def inference_health():
++        return query_study(lambda reader: reader.health())
++
++    @app.get("/api/v2/study")
++    def inference_study():
++        return query_study(lambda reader: reader.get_study())
++
++    @app.get("/api/v2/cases/{case_id}")
++    def inference_case(case_id: str):
++        if not ID_PATTERN.fullmatch(case_id):
++            raise ApiError(400, "invalid_id", "Invalid case ID.")
++        result = query_study(lambda reader: reader.get_case(case_id))
++        if result is None:
++            raise ApiError(404, "case_not_found", "Case does not exist.")
++        return result
++
++    @app.get("/api/v2/rollback")
++    def rollback_report():
++        from .rollback_report import read_demo
++
++        try:
++            return read_demo()
++        except (KeyError, OSError, RuntimeError, TypeError, ValueError):
++            LOGGER.warning("Synapse rollback report unavailable", exc_info=True)
++            raise ApiError(503, "rollback_unavailable", "The rollback report is not ready.") from None
++
+     install_analysis_routes(app, analysis_worker)
+     web = Path(__file__).resolve().parents[2] / "web"
+     if web.is_dir():
+diff --git a/web/analyze.html b/web/analyze.html
+index 1a6c9e4..8d04b03 100644
+--- a/web/analyze.html
++++ b/web/analyze.html
+@@ -7,6 +7,7 @@
+   <link rel="icon" href="data:,">
+   <link rel="stylesheet" href="/studio.css">
+   <script type="module" src="/analyze.js"></script>
++  <script type="module" src="/rollback-review.js"></script>
+ </head>
+ <body>
+   <header class="studio-header"><a class="wordmark" href="/">Synapse<span aria-hidden="true">.</span></a><nav><a href="/timeline.html">Update Timeline</a><button id="example" type="button">Try an example</button></nav></header>
+@@ -15,6 +16,7 @@
+       <h1>Analyze a conversation</h1>
+       <div class="studio-actions"><p id="worker" role="status">Checking live worker…</p><a class="primary" href="/correction.html">Test a correction <span aria-hidden="true">↗</span></a></div>
+     </div>
++    <p><a class="quiet-link" href="#rollback-review" id="open-rollback">Review a patch rollback</a></p>
+     <div class="studio-grid">
+       <section class="composer" aria-labelledby="composer-title">
+         <div class="chat-heading">
+@@ -97,6 +99,15 @@
+         </div>
+       </section>
+     </div>
++    <details id="rollback-review" class="rollback-review">
++      <summary>Patch rollback</summary>
++      <p id="rollback-status" role="status" aria-live="polite"></p>
++      <button id="retry-rollback" type="button" hidden>Retry</button>
++      <div id="rollback-data" hidden>
++        <label for="rollback-patch">Patch<select id="rollback-patch"></select></label>
++        <div id="rollback-evidence"></div>
++      </div>
++    </details>
+   </main>
+ </body>
+ </html>
+diff --git a/web/studio.css b/web/studio.css
+index bc250eb..aee342f 100644
+--- a/web/studio.css
++++ b/web/studio.css
+@@ -44,6 +44,16 @@ textarea { padding: .65rem .75rem; resize: vertical; }
+ .wordmark { font-weight: 730; font-size: 1.35rem; text-decoration: none; letter-spacing: -.05em; }
+ .wordmark span { color: var(--accent); }
+ .quiet-link { color: var(--muted); text-underline-offset: .3em; font-size: .95rem; }
++.rollback-review { margin-block: 2rem; padding: 1rem; border: 1px solid var(--line); border-radius: .45rem; }
++.rollback-review > summary { cursor: pointer; font-weight: 650; }
++.rollback-review select { max-width: 24rem; margin-top: .35rem; }
++.rollback-review h2 { margin: 1.5rem 0 .5rem; font-size: 1.15rem; }
++.rollback-table { overflow-x: auto; border: 1px solid var(--line); border-radius: .35rem; }
++.rollback-table table { width: 100%; border-collapse: collapse; font-size: .9rem; }
++.rollback-table :is(td, th) { padding: .6rem .8rem; text-align: left; vertical-align: top; }
++.rollback-table thead { background: var(--raised); }
++.rollback-table tbody tr + tr { border-top: 1px solid var(--line); }
++.rollback-table th[scope="row"] { min-width: 9rem; font-weight: 600; }
+ .primary { min-height: 47px; padding: .64rem 1rem; gap: 1rem; border: 1px solid var(--accent); border-radius: .3rem; display: inline-flex; align-items: center; justify-content: space-between; background: var(--accent); color: var(--accent-ink); font-weight: 680; text-decoration: none; transition: transform .2s, background .2s; }
+ .primary:hover, button.primary:not(:disabled):hover { background: var(--accent-hover); transform: translateY(-2px); }
+ .primary:active { transform: translateY(1px); }

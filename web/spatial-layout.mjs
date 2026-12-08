@@ -96,6 +96,7 @@ export function traceFlow(graph, { nodeId, edgeIndex = -1, mutedNodes = new Set(
 }
 
 export function nodeCaption(node) {
+  if (node.caption) return node.caption; // callers with their own wording (the context debugger)
   if (node.kind === "logit") return node.token_text?.trim() || "Answer";
   if (node.kind === "feature") return `Feature ${node.feature_index ?? "?"}`;
   if (node.kind === "error") return "Reconstruction error";

@@ -159,7 +159,7 @@ $("open-in-analyze").addEventListener("click", () => {
       messages: buildConversation(report, report.before.answer),
       answer: report.after.answer,
     }));
-    location.assign("/analyze.html?correction=1");
+    location.assign("/debug.html#try?correction=1");
   } catch {
     $("next-step").textContent = "Browser storage is unavailable. Download the report to keep your conversation.";
   }
