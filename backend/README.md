@@ -19,7 +19,7 @@ The repository supplies `graph.open_read_store(path: Path)` as a context manager
 | `get_case(case_id)` | Case detail or `None` for an unknown case |
 | `related_cases(case_id, feature_id)` | List of other matching cases, `[]` for no matches, `None` if the case or feature is unknown |
 
-Map store-open and temporary availability errors to `RuntimeError` at the adapter boundary. Run `make demo` from the repository root to import the bundled pilot and start the API and Timeline together. Set `RELATE` when the executable is outside PATH. Set `STORE` and `DATASET_ID` together for a different artifact. To start the API against an existing store:
+Map store-open and temporary availability errors to `RuntimeError` at the adapter boundary. Run `make demo` from the repository root to build the bundled stores and serve the API and Debugger. Set `RELATE` when the executable is outside PATH. Set `STORE` and `DATASET_ID` together for a different artifact. To start the API against an existing store:
 
 ```sh
 uv sync --locked --project backend

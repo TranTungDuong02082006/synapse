@@ -2,7 +2,7 @@
 
 Owner: Mingpham (`deploy-server`). Tasks OPS-1 and OPS-2 in [the MVP roadmap](../docs/03-mvp-implementation-roadmap.md).
 
-> **Stage: measured local demo.** `make demo` imports the eight-case release artifact into Relate and serves the real API and Timeline together. `make demo-stub` serves the development fixture.
+> **Stage: measured local demo.** `make demo` builds the bundled Relate stores and serves the API and Debugger. `make demo-stub` serves the development fixture.
 
 ## Supported environment
 
@@ -10,7 +10,7 @@ Owner: Mingpham (`deploy-server`). Tasks OPS-1 and OPS-2 in [the MVP roadmap](..
 |---|---|---|
 | OS | macOS arm64 (tested: macOS 15.5) | macOS arm64, Linux x86_64/arm64 — confirm at kickoff |
 | Python | ≥ 3.10, standard library only | ≥ 3.11 with `uv` (backend `pyproject.toml`) |
-| Node | not needed | not needed to serve the static Timeline |
+| Node | not needed | not needed to serve the static Debugger |
 | Relate | **v1.2.0** (optional at this stage) | `relate-db==1.2.0` via the Backend lockfile |
 | GPU / model weights / API key | not needed | not needed |
 

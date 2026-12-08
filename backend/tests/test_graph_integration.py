@@ -23,7 +23,7 @@ def use_legacy_cli_store(monkeypatch):
     monkeypatch.setenv("SYNAPSE_STORE_FORMAT", "legacy")
 
 
-def test_measured_pilot_serves_timeline_and_path(tmp_path, monkeypatch):
+def test_measured_pilot_serves_debugger_and_path(tmp_path, monkeypatch):
     store = tmp_path / "atlas.rl"
     artifact = BACKEND / "artifacts" / "pilot"
     assert ingest(artifact, store) == "synapse-update-pilot"
@@ -39,15 +39,21 @@ def test_measured_pilot_serves_timeline_and_path(tmp_path, monkeypatch):
         assert 'href="/debug.html"' in intro
         assert 'href="/debug.html#debugger?case=' in intro
         assert '<iframe id="workspace-preview" src="/debug.html"' in intro
-        assert api.get("/debug.html").status_code == 200
+        debugger = api.get("/debug.html")
+        assert debugger.status_code == 200
+        assert "Earlier prototype" not in debugger.text and "/timeline.html" not in debugger.text
         assert api.get("/debug.js").status_code == 200
         assert api.get("/intro.js").status_code == 200
         assert api.get("/intro-scene.js").status_code == 200
         assert 'href="/debug.html#try"' in api.get("/analyze.html").text
-        assert 'href="/correction.html"' in api.get("/debug.html").text
-        assert api.get("/correction.html").status_code == 200
+        assert 'href="/correction.html"' in debugger.text
+        correction = api.get("/correction.html")
+        assert correction.status_code == 200 and "/timeline.html" not in correction.text
+        design_system = api.get("/design-system.html")
+        assert design_system.status_code == 200 and 'href="/debug.html"' in design_system.text
         assert "javascript" in api.get("/correction-model.mjs").headers["content-type"]
-        assert api.get("/app.js").status_code == 200
+        for path in ("/timeline.html", "/app.js", "/styles.css"):
+            assert api.get(path).status_code == 404
         assert api.get("/healthz").json()["dataset_id"] == "synapse-update-pilot"
         assert api.get("/api/v1/cases").json()[0]["case_id"] == "update-0"
         detail = api.get("/api/v1/cases/update-0").json()

@@ -32,7 +32,7 @@
       preview.append(box);
     } else if (picker.value === "ready") {
       const box = node("div", null, "callout");
-      box.append(node("span", "Ready", "badge badge--success"), node("p", "The example recovered. In the Timeline, this area shows results returned by the API.", "state-label"));
+      box.append(node("span", "Ready", "badge badge--success"), node("p", "The example recovered and is ready to inspect.", "state-label"));
       preview.append(box);
     } else {
       const box = node("div", null, "empty-state");
@@ -51,7 +51,7 @@
       return;
     }
     const box = node("div", null, "callout");
-    box.append(node("strong", "Feature 42 selected", "callout-title"), node("p", "The Timeline queries related conversations through the API and Relate. This catalogue example does not query a model or database."));
+    box.append(node("strong", "Feature 42 selected", "callout-title"), node("p", "This example uses sample data for the selected feature."));
     related.append(box);
   });
   document.getElementById("inspect-example").addEventListener("click", () => {
