@@ -5,11 +5,10 @@ const MIN_SHARE = 0.01; // a signal under 1% of the strongest one is not drawn a
 const short = (text, n) => (text.length > n ? `${text.slice(0, n - 1)}…` : text);
 const ABOUT = { old_source: "repeats the old value", correction: "the correction", other: "other turn" };
 const strength = (f) => Math.abs(f.support);
-const keyOf = (t, f) => `${t.idx}:${f.key ?? `${f.layer}:${f.index}`}`;
 
 /** Every measured signal worth drawing, strongest first. */
 export function rankSignals(turns) {
-  const all = turns.flatMap((t) => (t.features || []).map((f) => ({ t, f, key: keyOf(t, f), s: strength(f) })));
+  const all = turns.flatMap((t) => (t.features || []).map((f) => ({ t, f, s: strength(f) })));
   const strongest = Math.max(1e-9, ...all.map((x) => x.s));
   return { ranked: all.filter((x) => x.s / strongest >= MIN_SHARE).sort((a, b) => b.s - a.s), strongest };
 }
@@ -44,7 +43,7 @@ export function caseGraph(c, { limit = Infinity } = {}) {
   const { ranked, strongest } = rankSignals(turns);
   const shown = ranked.slice(0, Math.max(1, limit));
   const showAll = shown.length >= ranked.length;
-  const chosen = new Set(shown.map((x) => x.key));
+  const chosen = new Set(shown.map((x) => x.f));
   const hasSignal = new Set(shown.map((x) => x.t.idx));
   const nodes = [], edges = [], meta = new Map();
   for (const t of turns) {
@@ -55,10 +54,11 @@ export function caseGraph(c, { limit = Infinity } = {}) {
       caption: `${t.idx + 1} · ${short(t.text, 24)}`, subtitle: ABOUT[t.group] });
     meta.set(id, { type: "turn", turn: t });
   }
-  nodes.push({ id: "answer", kind: "logit", turn_index: 1e6, influence: 1, caption: `“${short(c.reply, 20)}”`, subtitle: "the assistant's answer", token_text: c.reply });
+  nodes.push({ id: "answer", kind: "logit", turn_index: 1e6, influence: 1, caption: `“${short(c.reply, 20)}”`,
+    subtitle: c.targetLabel ?? "the assistant's answer", token_text: c.reply });
   meta.set("answer", { type: "answer" });
   for (const t of turns) {
-    (t.features || []).filter((f) => chosen.has(keyOf(t, f))).sort((a, b) => strength(b) - strength(a)).forEach((f, j) => {
+    (t.features || []).filter((f) => chosen.has(f)).sort((a, b) => strength(b) - strength(a)).forEach((f, j) => {
       const id = `f${t.idx}_${j}`;
       const toward = f.support > 0, share = strength(f) / strongest;
       nodes.push({ id, kind: "feature", turn_index: t.idx, position: t.idx, layer: f.layer, feature_index: f.index, influence: share,
@@ -74,7 +74,8 @@ export function caseGraph(c, { limit = Infinity } = {}) {
 /** One readable sentence about a node, for the "selected" card. */
 export function describeNode(entry, c) {
   if (!entry) return null;
-  if (entry.type === "answer") return { title: "The assistant's answer", text: `“${c.reply}”${c.chosen === "old" ? `. The user had changed it to “${c.new}”.` : ""}` };
+  if (entry.type === "answer") return { title: c.targetLabel ?? "The assistant's answer", text: `“${c.reply}”${c.chosen === "old" ? `. The user had changed it to “${c.new}”.` : ""}` };
   if (entry.type === "turn") return { title: `Turn ${entry.turn.idx + 1} · ${entry.turn.role === "user" ? "user" : "assistant"}`, text: entry.turn.text };
-  return { title: `A signal in turn ${entry.turn.idx + 1}`, text: `Layer ${entry.layer}. It ${entry.toward ? "pushes toward" : "pushes against"} the answer the assistant gave, at ${Math.round(entry.share * 100)}% of the strongest signal in this conversation.` };
+  const target = c.targetLabel ? "the traced token" : "the answer the assistant gave";
+  return { title: `A signal in turn ${entry.turn.idx + 1}`, text: `Layer ${entry.layer}. It ${entry.toward ? "pushes toward" : "pushes against"} ${target}, at ${Math.round(entry.share * 100)}% of the strongest signal in this conversation.` };
 }

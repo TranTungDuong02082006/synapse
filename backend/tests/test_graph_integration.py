@@ -43,7 +43,8 @@ def test_measured_pilot_serves_timeline_and_path(tmp_path, monkeypatch):
         assert api.get("/debug.js").status_code == 200
         assert api.get("/intro.js").status_code == 200
         assert api.get("/intro-scene.js").status_code == 200
-        assert 'href="/correction.html"' in api.get("/analyze.html").text
+        assert 'href="/debug.html#try"' in api.get("/analyze.html").text
+        assert 'href="/correction.html"' in api.get("/debug.html").text
         assert api.get("/correction.html").status_code == 200
         assert "javascript" in api.get("/correction-model.mjs").headers["content-type"]
         assert api.get("/app.js").status_code == 200

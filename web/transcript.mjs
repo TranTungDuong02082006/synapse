@@ -2,13 +2,13 @@
 const ROLE = /^\s*(user|human|customer|assistant|ai|bot|agent)\s*[:：]\s*/i;
 
 /** Accepts "User: ... / Assistant: ..." transcripts or a JSON array of {role, content}. */
-export function parseTranscript(raw) {
+export function parseTranscript(raw, { omitSystem = true } = {}) {
   const text = raw.trim();
   if (!text) throw new Error("Paste a conversation first.");
   if (text.startsWith("[")) {
     let items;
     try { items = JSON.parse(text); } catch { throw new Error("That looks like JSON but could not be read. Check the brackets and quotes."); }
-    return items.filter((m) => m && m.role !== "system").map((m) => ({
+    return items.filter((m) => m && (!omitSystem || m.role !== "system")).map((m) => ({
       role: m.role, text: typeof m.content === "string" ? m.content : Array.isArray(m.content) ? m.content.map((p) => p.text ?? "").join(" ") : (m.text ?? ""),
     }));
   }

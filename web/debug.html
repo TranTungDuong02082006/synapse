@@ -91,24 +91,61 @@
       </div>
     </section>
 
-    <section id="tab-try" class="tab" aria-label="Try your own conversation" hidden>
-      <h2>Try your own conversation</h2>
-      <p>Paste a chat where the assistant kept using an old value after the user corrected it. The open model replays it, shows which turns it leans on, and tests three fixes on <em>your</em> conversation. The text is sent to this server only for the replay and is not stored.</p>
-      <p id="try-banner" class="finding warn" hidden></p>
-      <div class="try-form">
-        <label class="try-text">Conversation
-          <textarea id="try-text" rows="11" spellcheck="false" placeholder="User: Book my dentist appointment for Sunday.&#10;Assistant: Your dentist appointment is set.&#10;User: Change of plans: it is Monday now.&#10;Assistant: Understood, I have updated that.&#10;User: Which day is the dentist appointment on? Reply with only the value."></textarea>
-          <small>One turn per “User:” or “Assistant:” line, starting with the user and ending with the question. A JSON array of {role, content} messages also works.</small>
-        </label>
-        <div class="try-values">
-          <label>Old value (what it keeps saying)<input id="try-old" type="text" maxlength="60" placeholder="Sunday" autocomplete="off"></label>
-          <label>New value (what it should say)<input id="try-new" type="text" maxlength="60" placeholder="Monday" autocomplete="off"></label>
-          <div class="try-actions"><button id="try-run" type="button" class="primary">Replay and test fixes</button><button id="try-clear" type="button">Clear</button></div>
-          <div class="try-examples"><span>Or start from an example</span><div id="try-examples"></div></div>
-        </div>
+    <section id="tab-try" class="tab" aria-labelledby="try-title" hidden>
+      <header class="try-heading">
+        <div><h1 id="try-title">Try your own conversation</h1><p id="try-worker" role="status">Checking the model worker…</p></div>
+        <button id="try-new" type="button">New chat</button>
+      </header>
+      <div class="try-layout">
+        <section class="case try-chat" aria-label="Conversation">
+          <div id="try-versions" class="try-actions" hidden>
+            <div class="seg" role="group" aria-label="Conversation version">
+              <button id="try-original" type="button" aria-pressed="true">Original</button>
+              <button id="try-variant" type="button" aria-pressed="false">Variant</button>
+            </div>
+            <button id="try-keep" type="button">Keep variant</button>
+            <button id="try-discard" type="button">Discard variant</button>
+          </div>
+          <div id="try-thread" class="try-thread" aria-label="Messages"></div>
+          <button id="try-append" type="button" hidden>Insert after last prompt as variant</button>
+          <form id="try-editor" class="try-composer" hidden>
+            <label for="try-revision" id="try-edit-label"></label>
+            <textarea id="try-revision" rows="3" maxlength="4000" required></textarea>
+            <div class="try-actions">
+              <button type="submit" class="primary">Run variant</button>
+              <button id="try-cancel" type="button">Cancel</button>
+            </div>
+          </form>
+          <form id="try-compose" class="try-composer">
+            <label for="try-prompt">Message Gemma</label>
+            <textarea id="try-prompt" rows="2" maxlength="4000" required placeholder="Write a message…"></textarea>
+            <div class="try-actions">
+              <button type="submit" class="primary">Send message</button>
+              <button id="try-load" type="button">Load example</button>
+              <button id="try-upload" type="button" aria-expanded="false">Paste conversation</button>
+            </div>
+          </form>
+          <form id="try-import" class="try-composer" hidden>
+            <label for="try-transcript">Transcript or JSON chat messages</label>
+            <textarea id="try-transcript" rows="4" required placeholder="User: …&#10;Assistant: …"></textarea>
+            <div class="try-actions"><button type="submit">Load conversation</button><a href="/correction.html">Import from a correction test</a></div>
+          </form>
+          <p id="try-status" class="status" role="status" aria-live="polite"></p>
+        </section>
+        <section class="try-analysis" aria-labelledby="try-graph-title">
+          <h2 id="try-graph-title">Attribution graph</h2>
+          <p id="try-graph-note">Send a message, then select an assistant reply to trace.</p>
+          <div class="try-actions try-trace-tools">
+            <label id="try-token-control" hidden>Reply token <select id="try-token"></select></label>
+            <button id="try-trace" type="button" hidden>Trace token</button>
+            <button id="try-compare" type="button" hidden>Compare graphs</button>
+            <button id="try-explain" type="button" hidden>Explain with Gemma</button>
+          </div>
+          <p id="try-explanation" class="note" role="status" hidden></p>
+          <div id="try-comparison" class="case try-comparison" hidden></div>
+          <div id="try-graph"></div>
+        </section>
       </div>
-      <p id="try-status" class="status" role="status" aria-live="polite"></p>
-      <div id="try-result"></div>
     </section>
 
     <section id="tab-evidence" class="tab" aria-label="Study evidence" hidden>
@@ -119,6 +156,6 @@
       <div id="mechanism"></div>
     </section>
   </main>
-  <footer class="debug-foot"><a class="quiet-link" href="/analyze.html">Inspect one reply token in depth (needs a GPU worker)</a><a class="quiet-link" href="/timeline.html">Earlier prototype</a></footer>
+  <footer class="debug-foot"><a class="quiet-link" href="/timeline.html">Earlier prototype</a></footer>
 </body>
 </html>

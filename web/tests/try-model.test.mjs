@@ -1,0 +1,59 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { contextFor, forkThread, graphCase, signalChanges, transcriptThread } from "../try-model.mjs";
+import { caseGraph } from "../ctx-scene.mjs";
+import { parseTranscript } from "../transcript.mjs";
+
+const thread = [
+  { id: 1, prompt: "First", reply: "One" },
+  { id: 2, prompt: "Second", reply: "Two" },
+  { id: 3, prompt: "Third", reply: "Three" },
+];
+
+test("editing an earlier prompt keeps its identity and regenerates the suffix", () => {
+  const run = forkThread(thread, { index: 1, insert: false }, "Revision");
+  assert.deepEqual(run, [thread[0], { id: 2, prompt: "Revision" }, { id: 3, prompt: "Third" }]);
+  assert.deepEqual(contextFor(run, 1), [
+    { role: "user", content: "First" }, { role: "assistant", content: "One" }, { role: "user", content: "Revision" },
+  ]);
+  assert.equal(thread[1].reply, "Two");
+});
+
+test("inserting before the first prompt, between prompts, and after the last prompt creates a branch", () => {
+  for (const index of [0, 1, thread.length]) {
+    const run = forkThread(thread, { index, insert: true, id: 4 }, "Inserted");
+    assert.deepEqual(run.slice(0, index), thread.slice(0, index));
+    assert.deepEqual(run[index], { id: 4, prompt: "Inserted" });
+    assert.deepEqual(run.slice(index + 1), thread.slice(index).map(({ id, prompt }) => ({ id, prompt })));
+  }
+});
+
+test("graph changes follow the same prompt identity when a new turn shifts its index", () => {
+  const feature = (support, index = 6) => ({ support, index, layer: 2 });
+  const turn = (idx, features) => ({ idx, role: "user", text: "Prompt", features });
+  const before = graphCase({ target: "Monday", influence_turns: [turn(2, [feature(.2), feature(.1, 7)])] }, thread);
+  const inserted = forkThread(thread, { index: 0, insert: true, id: 4 }, "Inserted");
+  const after = graphCase({ target: "Monday", influence_turns: [turn(0, [feature(.3, 9)]), turn(4, [feature(.2)])] }, inserted);
+  const changes = signalChanges(before, after);
+  assert.deepEqual(changes.map(({ index, before: old, after: next }) => [index, old, next]), [
+    [9, undefined, .3], [7, .1, undefined],
+  ]);
+  assert.equal(caseGraph(after).graph.edges.length, 4);
+});
+
+test("imports a complete reply or a draft ending with a user turn and rejects invalid roles", () => {
+  let id = 0;
+  const turns = [{ role: "user", text: "First" }, { role: "assistant", text: "One" }, { role: "user", text: "Next" }];
+  assert.deepEqual(transcriptThread(turns, () => ++id), [thread[0], { id: 2, prompt: "Next" }]);
+  const withSystem = parseTranscript(JSON.stringify([{ role: "system", content: "Context" }, ...turns]), { omitSystem: false });
+  assert.throws(() => transcriptThread(withSystem, () => ++id), /system message/);
+});
+
+test("shared density control distinguishes repeated feature occurrences", () => {
+  const graph = caseGraph({ reply: "Monday", turns: [
+    { idx: 0, text: "Prompt", group: "other", features: [
+      { layer: 1, index: 2, support: .5 }, { layer: 1, index: 2, support: .25 },
+    ] },
+  ] }, { limit: 1 });
+  assert.equal(graph.graph.nodes.filter(({ kind }) => kind === "feature").length, graph.shown);
+});

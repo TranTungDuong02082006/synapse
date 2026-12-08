@@ -31,7 +31,7 @@ conversation ──► Gemma 3 1B IT ──► margin (new − old)
 
 **A. Synapse's diagnosis** (`ctxdebug/synapse_trace.py`). The model's MLPs are swapped for Gemma Scope 2 transcoders (16k features per layer) with [circuit-tracer](https://github.com/safety-research/circuit-tracer), which gives an attribution graph: nodes are token embeddings and transcoder features at every layer and position, edges are how much one node contributed to another. We normalise each node's incoming edges, chain them back from the margin, and sum the resulting influence over the tokens inside each turn. That sum is the turn's “leaned on” score. The features that carry it are kept per turn. This is slow (about 2 hours for 450 conversations on an M-series laptop), so it runs once and ships in the bundle.
 
-**B. The reference** (`ctxdebug/diagnosers.py`). Replace one turn with “(omitted)”, replay, and measure how far the margin falls. This needs only forward passes, so it is cheap, and it is the ground truth the study scores every method against. It is also what the **Try yours** tab runs on your conversation.
+**B. The reference** (`ctxdebug/diagnosers.py`). Replace one turn with “(omitted)”, replay, and measure how far the margin falls. This needs only forward passes, so it is cheap, and it is the ground truth the study scores every method against. The replay API also exposes this measurement for a user-supplied conversation.
 
 **C. What Relate adds.** Each traced turn's strongest transcoder features go into a graph (`USES` edges, signed by the direction they push the answer, never by the conversation's own outcome). Conversations that share features are neighbours, so a new failure is matched to older ones and to the repairs that worked on them, and features that keep showing up in stale answers across conversation types can be listed and tested.
 
@@ -40,7 +40,7 @@ What this is and is not:
 - The unit is the **turn**, not the reply token. The graph has a node per token and layer, but there is one readout (the margin at the last position), and influence is summed up to turns. Only the first token of each value is read, so the two values must start with different tokens.
 - It attributes the open model's answer. It is checked against removal, but a high score is not a proof of cause (attention picks the single top turn more often; see below).
 - It reads **open** models that have transcoders. It cannot look inside a closed API model.
-- Per-token tracing of a reply is a different tool, the earlier prototype's Analyze page, and needs a GPU worker.
+- Try yours traces a selected reply token with a configured model worker.
 
 ## What was measured
 
@@ -91,24 +91,21 @@ make verify          # unit tests, then the API smoke test (run while the demo i
 
 ### Try your own conversation
 
-Paste a chat where the assistant kept an old value, give the old and the new value, and press **Replay and test fixes**. The open model replays the conversation here and reports:
+Open **Try yours** at `/debug.html#try` and send a message. Gemma streams its reply in the chat. Select **Analyze reply**, choose a reply token, then trace it to open the same 3D graph controls as Debugger. The flat view is available when WebGL is unavailable. You can also paste a transcript or JSON chat.
 
-- what it answers now, and whether that is the old or the new value;
-- which turns the answer depends on (take one turn out, replay, see how far the answer moves), with a warning when the model is so shaky that taking out almost any turn changes the answer;
-- three edits, each replayed on your conversation: repeat the correction before the question, add a “use the most recent information” note, delete the turn whose removal helped most;
-- a **Use this fix** box with the edited message and a Python or JavaScript helper to copy.
+Choose **Edit**, **Insert before**, or **Insert after last prompt as variant** to test a different prompt while retaining the original. Synapse keeps the earlier replies and regenerates from the changed prompt onward. Use **Trace variant token** to inspect a token the variant generated. When both versions have a final reply, **Compare graphs** traces the same token with the same original answer prefix in each version. The comparison shows the generated replies, the probability change for that token, and the largest changes in retained signals. Toggle between the graphs to inspect their paths. **Keep variant** continues the chat from the changed version.
 
-It uses only forward passes of Gemma 3 1B IT, so no transcoder or GPU is needed: about 1–3 s on Apple Silicon and 4–11 s on a laptop CPU for a 7–15 turn chat. It reproduces the study's own measurements: on 30 stale conversations from the bundle the live replay gave the same answer in 30, the same repair outcome for “repeat the correction” in 30, and the same top removal turn in 29.
+Chat accepts up to 15 context messages and 4,096 context tokens per request. Gemma can generate up to 256 tokens per reply. Graph tracing accepts up to 768 tokens across the rendered history and the reply text before the selected token. For a longer chat, you can trace an earlier reply with a shorter history. The conversation and graph comparison live in the browser tab. Prepared traces are held temporarily by the server.
+
+**New chat** discards the current chat's prepared traces and asks its running generation or trace to stop. You can type the next message while the worker finishes its current token or attribution batch. Sending is available once the worker releases that chat.
 
 ```sh
 uv run --project backend --extra experiments python -c \
-  "from huggingface_hub import snapshot_download as d; d('unsloth/gemma-3-1b-it', local_dir='data/models/gemma-3-1b-it')"   # about 2 GB
-make demo-live       # like make demo, plus replaying your own conversation
+  "from huggingface_hub import snapshot_download as d; d('unsloth/gemma-3-1b-it', local_dir='data/models/gemma-3-1b-it')"
+make demo-chat       # http://127.0.0.1:8000/debug.html#try
 ```
 
-The container image and any host without the weights serve the precomputed study and two **recorded** examples for this tab (`backend/artifacts/ctxdebug/live-examples.json`, regenerated with `python -m synapse_backend.ctxdebug.live data/models/gemma-3-1b-it backend/artifacts/ctxdebug`). The tab says so instead of pretending to run. Input limits: 24 turns, 1,200 characters per turn. Conversations are processed in memory and not stored.
-
-What it is not: it shows what the open model does with your conversation, not what your production model does. A fix that works here is a candidate to test on your model.
+Run the server on the machine with the GPU. `make demo-chat` defaults to CUDA. Set `LIVE_DEVICE=mps` for Apple Silicon when PyTorch reports MPS available, or `LIVE_DEVICE=cpu` for a local smoke test. The worker loads the Gemma Scope 2 transcoder on the first trace. Set `MODEL_DIR`, `LIVE_TRANSCODER`, or `LIVE_DTYPE` to override the defaults. `make demo-live` still exposes the forward-pass-only replay API at `/api/ctx/replay` without the tracing dependencies.
 
 A container image is provided (`Dockerfile`): `docker build -t synapse . && docker run -p 8000:8000 synapse`. It builds both Relate stores at image build time.
 
@@ -134,14 +131,14 @@ python -m synapse_backend.ctxdebug.readme_table backend/artifacts/ctxdebug   # t
 | `backend/synapse_backend/ctx_api.py` | `/api/ctx/*` endpoints |
 | `graph/ctxdebug_*.py` | Relate schema, queries (stale signature, similar failures, repair outcomes) and the signature test |
 | `backend/synapse_backend/ctxdebug/live.py` | Replay one pasted conversation: answer, removal test, three repairs |
-| `web/debug.*`, `web/try.js`, `web/fix-kit.mjs` | The Debugger UI, the “Try yours” tab and the copyable fix |
+| `web/debug.*`, `web/try.js`, `web/ctx-panel.mjs` | The study debugger, live chat with prompt variants and shared graph controls |
 | `backend/artifacts/ctxdebug/` | Release bundle: per-conversation traces, results, signature test, checksums |
 | `docs/05-study-design.md` | Study design, definitions, what is and is not claimed |
 | `archive/` | Earlier explorations, kept for the record and not part of the product |
 
 The 3D influence map reuses the attribution-space viewer built on the frontend branch (three.js, MIT, vendored under `web/vendor/three`), fed by `web/ctx-scene.mjs` (what to draw) and `web/ctx-space.mjs` (the viewer). It shows every measured turn and its strongest internal signals, laid out left to right as the conversation, signals from early to late layers of the model, and the answer. Hover a node to preview the path through it, click to pin it, then step, isolate or travel the **pinned flow**. The viewer's tesseract room is switched off here (`environment: "clean"`); the tesseract is the logo, as on the Analyze page. A flat 2D map is the fallback when WebGL is unavailable.
 
-Older pages (`/timeline.html`, the Analyze workspace and the eight-case dataset) are still served from the earlier prototype. They are not part of this study.
+`/analyze.html` opens **Try yours**. The earlier `/timeline.html` prototype and its eight-case dataset are still available.
 
 ## AI tool disclosure
 

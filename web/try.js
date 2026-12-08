@@ -1,117 +1,553 @@
-// "Try yours": paste a conversation, replay it through the open model, see which fixes work on it.
-import { fixKit } from "./fix-kit.mjs";
-import { parseTranscript, toTranscript } from "./transcript.mjs";
+import { correctionDraftKey } from "./correction-model.mjs";
+import { createGraphPanel } from "./ctx-panel.mjs";
+import { parseTranscript } from "./transcript.mjs";
+import { contextFor, forkThread, graphCase, MAX_PROMPTS, signalChanges, transcriptThread } from "./try-model.mjs";
 
-const $ = (id) => document.getElementById(id);
-let status = { available: false }, examples = [], running = false;
-const el = (tag, props = {}, ...kids) => {
+const $ = (id) => document.getElementById(`try-${id}`);
+const API = "/api/v1/analysis";
+const el = (tag, props = {}, ...children) => {
   const node = Object.assign(document.createElement(tag), props);
-  for (const kid of kids.flat()) if (kid != null) node.append(kid);
+  node.append(...children);
   return node;
 };
-function say(message, error = false) { const s = $("try-status"); s.textContent = message; s.classList.toggle("error", error); }
+const button = (text, action) => {
+  const node = el("button", { type: "button", textContent: text, disabled: busy });
+  node.addEventListener("click", action);
+  return node;
+};
+let original = [], variant, active = "original", edit, busy = false, live = false, serial = 0;
+let preview, comparison, focusedTurn, explanations = {};
+let currentOperation, stopping = false;
+const selected = { original: null, variant: null };
+const traces = { original: null, variant: null };
+const entryOptions = new URLSearchParams(location.hash.split("?")[1]);
+const nextId = () => ++serial;
+const thread = () => active === "original" ? original : variant;
+const say = (text = "", error = false) => {
+  $("status").textContent = text;
+  $("status").classList.toggle("error", error);
+};
 
-async function post(body) {
-  const response = await fetch("/api/ctx/replay", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(data.detail || `Request failed (${response.status}).`);
-  return data;
-}
-
-async function run(correction = null) {
-  if (running) return;
-  let turns;
-  try { turns = parseTranscript($("try-text").value); } catch (e) { say(e.message, true); return; }
-  const old = $("try-old").value.trim(), neu = $("try-new").value.trim();
-  running = true; $("try-run").disabled = true;
-  say(status.available ? "Replaying through the open model…" : "Looking for a recorded result…");
+const chatStorageKey = "synapse-live-chat";
+function chatIdentifier(reuse = false) {
+  const id = Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, "0")).join("");
   try {
-    let result, recorded = false;
-    if (status.available) result = await post({ turns, old, new: neu, correction });
-    else {
-      const hit = examples.find((e) => e.old === old && e.new === neu && JSON.stringify(e.turns) === JSON.stringify(turns));
-      if (!hit) throw new Error(`${status.reason} The examples still show recorded results.`);
-      result = hit.result; recorded = true;
+    const previous = reuse ? sessionStorage.getItem(chatStorageKey) : null;
+    if (previous && /^[0-9a-f]{32}$/.test(previous)) return previous;
+    sessionStorage.setItem(chatStorageKey, id);
+  } catch { /* The live chat also works when browser storage is unavailable. */ }
+  return id;
+}
+let chatId = chatIdentifier(performance.getEntriesByType("navigation")[0]?.type === "reload");
+
+const panel = document.getElementById("map-wrap").cloneNode(true);
+panel.id = "try-map-wrap";
+for (const node of panel.querySelectorAll("[id]")) {
+  node.dataset.graphControl = node.id;
+  node.id = `try-${node.id}`;
+}
+panel.querySelector("output").htmlFor = "try-map-density";
+for (const label of panel.querySelectorAll(".map-key span")) {
+  const text = label.lastChild;
+  if (text?.nodeType === Node.TEXT_NODE) {
+    text.data = text.data.replace("the answer given", "the traced token").replace("the answer", "the traced token");
+  }
+}
+$("graph").append(panel);
+const viewer = createGraphPanel(panel, (idx, how) => {
+  for (const node of $("thread").querySelectorAll("[data-idx]")) {
+    node.toggleAttribute("data-hot", Number(node.dataset.idx) === idx);
+  }
+  if (how === "click") {
+    focusedTurn = idx;
+    $("thread").querySelector(`[data-idx="${idx}"]`)?.scrollIntoView({ block: "nearest" });
+  }
+});
+
+async function request(path, payload, { owner, signal } = {}) {
+  signal?.throwIfAborted();
+  const headers = {};
+  if (owner) headers["X-Synapse-Chat"] = owner;
+  const options = { headers, signal };
+  if (payload !== undefined) {
+    options.method = "POST";
+    headers["Content-Type"] = "application/json";
+    options.body = JSON.stringify(payload);
+  }
+  const response = await fetch(API + path, options);
+  if (!response.ok) {
+    const { detail } = await response.json().catch(() => ({}));
+    const error = new Error((Array.isArray(detail) ? detail[0]?.msg : detail) || `Request failed (${response.status}).`);
+    error.status = response.status;
+    throw error;
+  }
+  if (path === "/chat") return response;
+  const result = await response.json();
+  signal?.throwIfAborted();
+  return result;
+}
+
+async function streamReply(messages, run, signal, liveReply) {
+  const response = await run("/chat", { messages });
+  const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+  let buffer = "", result;
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      signal.throwIfAborted();
+      if (done) break;
+      buffer += value;
+      const lines = buffer.split("\n");
+      buffer = lines.pop();
+      for (const line of lines) {
+        const event = JSON.parse(line);
+        if (event.error) throw new Error(event.error);
+        if (event.text) {
+          liveReply.textContent += event.text;
+          scrollThread();
+        }
+        if (event.result) result = event.result;
+      }
     }
-    say("");
-    render(result, recorded);
-  } catch (e) { say(e.message, true); } finally { running = false; $("try-run").disabled = false; }
+  } finally {
+    reader.releaseLock();
+  }
+  if (!result) throw new Error("The connection ended before Gemma finished its reply.");
+  return { reply: result.answer, tokens: result.tokens, analysisId: result.analysis_id,
+    replyLimitReached: result.reply_limit_reached };
 }
 
-const EFFECT = (share, effect) => (effect < -0.5 ? "the answer gets stronger" : share >= 0.66 ? "the answer weakens a lot" : share >= 0.25 ? "the answer weakens somewhat" : "barely changes");
+function scrollThread() {
+  const host = $("thread");
+  host.scrollTop = host.scrollHeight;
+}
 
-function render(r, recorded) {
-  const out = [];
-  if (recorded) out.push(el("p", { className: "finding warn" }, el("span", { textContent: "This is a recorded result. This server cannot run the model, so only the examples can be shown. Run the demo locally with `make demo-live` to replay your own conversation." })));
-  // verdict
-  if (r.label === "old") out.push(finding(`The model still answers “${r.answer}”. The user had already changed it to “${r.new}”.`));
-  else if (r.label === "new") out.push(finding(`The model answers “${r.answer}”, which follows the correction. This conversation does not fail on the open model, so there is nothing to fix here. Your own model may still behave differently.`));
-  else out.push(finding(`The model answered “${r.answer}”, which is neither “${r.old}” nor “${r.new}”. Read the results below with care.`, true));
-  if (r.fragile) out.push(finding(`The open model is shaky on this conversation: taking out almost any single turn (${r.flipped} of ${r.removal.length}) changes its answer. The turn ranking below says little.${r.fixes.length ? " Rely on the fixes instead." : ""}`, true));
-
-  // fixes
-  if (r.fixes.length) {
-    const rows = r.fixes.map((f) => el("li", {}, el("span", {}, f.title, el("small", { textContent: ` → answers “${f.reply}”` })),
-      el("span", { className: `mark ${f.fixed ? "yes" : "no"}`, textContent: f.fixed ? "fixed" : "not fixed" })));
-    out.push(el("h2", { textContent: "What fixes it" }),
-      el("p", { className: "note", textContent: "Each edit was applied to your conversation and the model was asked again." }),
-      el("ul", { className: "fix-list" }, rows));
-    const restate = r.fixes.find((f) => f.key === "restate_correction" && f.fixed), note = r.fixes.find((f) => f.key === "generic_note" && f.fixed);
-    const pick = restate ?? note;
-    if (pick) out.push(fixKit({ kind: restate ? "restate" : "note", message: pick.question,
-      evidence: restate ? "This worked on your conversation. In the study, repeating the correction fixed 42% of unseen failures [31%, 54%], so test it on yours before relying on it." : "This worked on your conversation, though repeating the correction was not enough here. In the study the note fixed 36% [26%, 48%]." }));
-    else out.push(finding("None of the edits fixed it on the open model. That happens often: even deleting every old-value turn rarely works in the study.", true));
+function message(role, text, idx, ...actions) {
+  const body = el("p", { textContent: text });
+  const article = el("article", { className: `turn ${role}` },
+    el("div", { className: "turn-top", textContent: role === "user" ? "You" : "Assistant" }), body);
+  if (idx != null) {
+    article.dataset.idx = idx;
+    article.addEventListener("pointerenter", () => viewer.preview(idx));
+    article.addEventListener("pointerleave", () => viewer.preview(null));
   }
+  if (actions.length) article.append(el("div", { className: "try-actions" }, ...actions));
+  return { article, body };
+}
 
-  // turns
-  out.push(el("h2", { textContent: "Which turns matter" }),
-    el("p", { className: "note", textContent: r.correction == null ? "No correction turn was found. Choose one below to test the repair." : "Bars show what happens to the answer if that turn is removed and the conversation is replayed." }));
-  const top = r.removal.reduce((best, x) => (x.effect > best.effect ? x : best), r.removal[0]);
-  const cards = r.turns.map((t) => {
-    const x = r.removal[t.idx];
-    const isQuestion = t.idx === r.turns.length - 1;
-    const tags = [];
-    if (t.idx === r.correction) tags.push(el("span", { className: "tag fix", textContent: "correction" }));
-    if (!r.fragile && x && x.idx === top.idx && top.effect > 0.5) tags.push(el("span", { className: "tag", textContent: "biggest effect when removed" }));
-    if (isQuestion) tags.push(el("span", { className: "tag", textContent: "question" }));
-    const parts = [el("div", { className: "turn-top" }, el("span", { textContent: `${t.idx + 1} · ${t.role === "user" ? "User" : "Assistant"}` }), el("span", { className: "tags" }, tags)), el("p", { textContent: t.text })];
-    if (x) parts.push(el("div", { className: "meter" }, el("div", { className: "effect", title: `Answer margin change ${x.effect.toFixed(1)}` }, el("i", { style: `width:${Math.max(0, x.share) * 100}%` })),
-      el("span", { className: "num" }, el("span", { textContent: `if removed: ${EFFECT(x.share, x.effect)}` }))));
-    return el("li", { className: `turn ${t.role} ${t.idx === r.correction ? "correction" : ""}` }, parts);
+function drawChat() {
+  const list = [];
+  const visible = preview?.prefix ?? thread();
+  for (const [index, entry] of visible.entries()) {
+    const revise = button("Edit", () => openEditor(index, false));
+    revise.disabled ||= !live;
+    const insert = button("Insert before", () => openEditor(index, true));
+    insert.disabled ||= !live || thread().length >= MAX_PROMPTS;
+    list.push(message("user", entry.prompt, index * 2, revise, insert).article);
+    if (entry.reply) {
+      const inspect = button("Analyze reply", () => void selectReply(index));
+      inspect.disabled ||= !live;
+      inspect.setAttribute("aria-pressed", String(selected[active]?.id === entry.id));
+      const reply = message("assistant", entry.reply, index * 2 + 1, inspect);
+      if (entry.replyLimitReached) {
+        reply.body.after(el("p", { className: "note", textContent: "Gemma reached the reply length limit." }));
+      }
+      list.push(reply.article);
+    } else {
+      const generate = button("Generate reply", () => void send(entry.prompt, true));
+      generate.disabled ||= !live;
+      list.push(generate);
+    }
+  }
+  if (preview) list.push(...preview.nodes);
+  if (!list.length) list.push(el("p", { className: "note", textContent: "Start a conversation or load one to inspect." }));
+  $("thread").replaceChildren(...list);
+  $("versions").hidden = !variant;
+  $("append").hidden = !live || !thread().at(-1)?.reply || thread().length >= MAX_PROMPTS;
+  $("append").disabled = busy;
+  for (const version of ["original", "variant"]) {
+    $(version).setAttribute("aria-pressed", String(active === version));
+  }
+  const blocked = !live || thread().length >= MAX_PROMPTS || Boolean(thread().at(-1) && !thread().at(-1).reply);
+  $("prompt").disabled = busy || blocked;
+  $("compose").querySelector('[type="submit"]').disabled = busy || stopping || blocked;
+  for (const name of ["original", "variant", "keep", "discard", "load", "upload"]) $(name).disabled = busy || stopping;
+  $("new").disabled = stopping;
+  $("editor").querySelector('[type="submit"]').disabled = busy || !live;
+  $("revision").readOnly = busy;
+  $("cancel").disabled = busy;
+  $("import").querySelector("button").disabled = busy;
+}
+
+function defaultToken(tokens) {
+  return Math.max(0, tokens.findIndex((token) => /[\p{L}\p{N}]/u.test(token)));
+}
+
+function displayGraph() {
+  const result = traces[active];
+  focusedTurn = null;
+  if (result) viewer.show(result.graph);
+  else viewer.hide();
+  const hasSignals = result?.graph.turns.some((turn) => turn.features.length);
+  $("graph-note").textContent = result
+    ? `Token ${JSON.stringify(result.trace.target)} · model probability ${percent(result.trace.target_probability)}. ${hasSignals
+      ? "The map groups retained model signals by conversation turn."
+      : "No conversation-turn signal survived pruning for this token."}`
+    : "Select an assistant reply and trace a token to see which turns contributed.";
+  const text = explanations[active];
+  $("explanation").textContent = text ?? "";
+  $("explanation").hidden = !text;
+}
+
+function drawTraceTools() {
+  const picked = selected[active];
+  $("token-control").hidden = !picked;
+  $("trace").hidden = !picked;
+  $("trace").textContent = active === "variant" ? "Trace variant token" : "Trace token";
+  $("explain").hidden = !traces[active];
+  $("compare").hidden = !(original.at(-1)?.reply && variant?.at(-1)?.reply);
+  for (const name of ["token", "trace", "compare", "explain"]) $(name).disabled = busy || stopping || !live;
+  if (picked) {
+    $("token").replaceChildren(...picked.tokens.map((token, index) => el("option", {
+      value: String(index), textContent: `${index + 1} · ${JSON.stringify(token)}`, selected: index === picked.index,
+    })));
+  }
+}
+
+async function during(operation) {
+  if (busy || stopping) return;
+  const controller = new AbortController();
+  currentOperation = controller;
+  const { signal } = controller;
+  const owner = chatId;
+  const run = (path, payload) => request(path, payload, { owner, signal });
+  busy = true;
+  say();
+  drawChat();
+  drawTraceTools();
+  try { await operation(run, signal); }
+  catch (error) {
+    if (!signal.aborted) say(error.message, true);
+  }
+  finally {
+    if (currentOperation === controller) {
+      currentOperation = null;
+      busy = false;
+      preview = null;
+      drawChat();
+      drawTraceTools();
+      drawComparison();
+    }
+  }
+}
+
+async function generateReply(target, index, run, signal, { showPrompt = true, showPrefix = false } = {}) {
+  const response = message("assistant", "");
+  const pendingPreview = { nodes: showPrompt ? [message("user", target[index].prompt).article, response.article] : [response.article],
+    prefix: showPrefix ? target.slice(0, index) : undefined };
+  preview = pendingPreview;
+  drawChat();
+  scrollThread();
+  try { return await streamReply(contextFor(target, index), run, signal, response.body); }
+  finally { if (preview === pendingPreview) preview = null; }
+}
+
+async function send(prompt, pending = false) {
+  if (!prompt || !live || (!pending && thread().length >= MAX_PROMPTS)) return;
+  await during(async (run, signal) => {
+    const editThread = thread();
+    const index = pending ? editThread.length - 1 : editThread.length;
+    const entry = pending ? editThread[index] : { id: nextId(), prompt };
+    say("Gemma is replying…");
+    const result = await generateReply([...editThread.slice(0, index), entry], index, run, signal, { showPrompt: !pending });
+    editThread[index] = { ...entry, ...result };
+    $("prompt").value = "";
+    selected[active] = { id: entry.id, index: defaultToken(result.tokens), tokens: result.tokens };
+    traces[active] = null;
+    comparison = null;
+    explanations[active] = "";
+    displayGraph();
+    drawComparison();
+    say();
   });
-  const candidates = r.turns.filter((t) => t.role === "user" && t.idx > 0 && t.idx < r.turns.length - 1);
-  if (status.available && candidates.length) {
-    const select = el("select", { id: "try-correction", "aria-label": "Which turn is the correction" },
-      candidates.map((t) => el("option", { value: String(t.idx), selected: t.idx === r.correction, textContent: `${t.idx + 1}: ${t.text.length > 56 ? `${t.text.slice(0, 55)}…` : t.text}` })));
-    if (r.correction == null) select.prepend(el("option", { value: "", selected: true, textContent: "Choose the correction turn" }));
-    select.addEventListener("change", () => select.value && run(Number(select.value)));
-    out.push(el("label", { className: "try-pick" }, "Correction turn (used by the “repeat the correction” fix)", select));
+  scrollThread();
+}
+
+async function ensureReply(target, position, run) {
+  const entry = target[position];
+  if (!entry.analysisId) {
+    const result = await run("", { messages: contextFor(target, position), answer: entry.reply });
+    Object.assign(entry, { analysisId: result.analysis_id, tokens: result.tokens });
   }
-  out.push(el("ol", { className: "turns" }, cards),
-    el("p", { className: "note", textContent: `Measured on ${r.model} (${r.device}) in ${r.seconds}s. This is an open stand-in. It shows what this model does with your conversation, not what your production model would do.` }));
-  $("try-result").replaceChildren(...out);
-  $("try-result").scrollIntoView({ behavior: "smooth", block: "start" });
-}
-const finding = (text, warn) => el("div", { className: `finding ${warn ? "warn" : ""}` }, el("p", { textContent: text }));
-
-function load(example) {
-  $("try-text").value = toTranscript(example.turns);
-  $("try-old").value = example.old; $("try-new").value = example.new;
-  $("try-result").replaceChildren(); say("");
+  return entry;
 }
 
-async function init() {
-  try { status = await (await fetch("/api/ctx/replay/status")).json(); } catch { status = { available: false, reason: "The replay service is not reachable." }; }
-  try { examples = await (await fetch("/api/ctx/replay/examples")).json(); } catch { examples = []; }
-  const banner = $("try-banner");
-  banner.hidden = status.available;
-  if (!status.available) banner.textContent = `${status.reason} You can still open the examples below and see a recorded result.`;
-  $("try-examples").replaceChildren(...examples.map((e) => {
-    const b = el("button", { type: "button", textContent: e.title });
-    b.addEventListener("click", () => load(e));
-    return b;
+async function selectReply(index) {
+  await during(async (run) => {
+    const entry = await ensureReply(thread(), index, run);
+    selected[active] = { id: entry.id, index: defaultToken(entry.tokens), tokens: entry.tokens };
+    say("Select the reply token to trace.");
+  });
+}
+
+async function measure(target, position, index, run, referenceId) {
+  const entry = target[position];
+  let id = (await ensureReply(target, position, run)).analysisId;
+  const traceToken = () => run(`/${id}/trace`, { index, reference_id: referenceId });
+  let trace;
+  try { trace = await traceToken(); }
+  catch (error) {
+    if (error.status !== 404) throw error;
+    entry.analysisId = undefined;
+    id = (await ensureReply(target, position, run)).analysisId;
+    trace = await traceToken();
+  }
+  if (!trace.influence_turns) throw new Error("This worker did not return a turn influence map.");
+  return { id, trace, graph: graphCase(trace, target), replyId: entry.id };
+}
+
+function openEditor(index, insert) {
+  edit = { index, insert, id: insert ? nextId() : undefined };
+  $("revision").value = insert ? "" : thread()[index].prompt;
+  $("edit-label").textContent = insert
+    ? index === thread().length ? "Insert a prompt after the conversation" : `Insert a prompt before prompt ${index + 1}`
+    : `Edit prompt ${index + 1}`;
+  $("editor").hidden = false;
+  $("compose").hidden = true;
+  $("revision").focus();
+}
+
+function closeEditor() {
+  edit = null;
+  $("editor").hidden = true;
+  $("compose").hidden = false;
+}
+
+async function runVariant(prompt) {
+  if (!edit || !prompt || !live) return;
+  await during(async (run, signal) => {
+    const next = forkThread(thread(), edit, prompt);
+    const start = edit.index;
+    for (let index = start; index < next.length; index++) {
+      say(`Regenerating variant reply ${index + 1} of ${next.length}…`);
+      // Only the regenerated suffix is sent to the model again.
+      const result = await generateReply(next, index, run, signal, { showPrefix: true });
+      Object.assign(next[index], result);
+    }
+    variant = next;
+    active = "variant";
+    const last = next.at(-1);
+    selected.variant = { id: last.id, index: defaultToken(last.tokens), tokens: last.tokens };
+    traces.variant = null;
+    explanations.variant = "";
+    comparison = null;
+    closeEditor();
+    displayGraph();
+    $("graph-note").textContent = "The variant is ready. Select a token in its reply and trace it here.";
+    say("Variant ready.");
+  });
+}
+
+function percent(value) {
+  return Number.isFinite(value) ? `${(100 * value).toPrecision(3)}%` : "unavailable";
+}
+
+async function compareGraphs(run) {
+  const last = original.at(-1);
+  const entry = await ensureReply(original, original.length - 1, run);
+  const index = selected.original?.id === last.id ? selected.original.index : defaultToken(entry.tokens);
+  say("Tracing the original reply…");
+  const before = await measure(original, original.length - 1, index, run);
+  traces.original = before;
+  explanations.original = "";
+  say("Tracing the same target in the variant…");
+  const after = await measure(variant, variant.length - 1, index, run, before.id);
+  if (before.trace.target !== after.trace.target) throw new Error("The reply token changed at the prompt boundary. Choose a different token to compare.");
+  traces.variant = after;
+  explanations.variant = "";
+  comparison = { before, after, index };
+  displayGraph();
+  drawComparison();
+}
+
+const signalScore = (value) => value === undefined ? "—" : value.toPrecision(3);
+
+function drawComparison() {
+  const box = $("comparison");
+  box.hidden = !comparison;
+  if (!comparison) return;
+  const { before, after, index } = comparison;
+  const replies = [original.at(-1).reply, variant.at(-1).reply];
+  const graphButtons = el("div", { className: "try-actions" }, ...["original", "variant"].map((version) => {
+    const control = button(`Show ${version} graph`, () => switchVersion(version));
+    control.setAttribute("aria-pressed", String(active === version));
+    return control;
   }));
-  $("try-run").addEventListener("click", () => run());
-  $("try-clear").addEventListener("click", () => { $("try-text").value = ""; $("try-old").value = ""; $("try-new").value = ""; $("try-result").replaceChildren(); say(""); });
+  const changes = signalChanges(before.graph, after.graph);
+  const list = el("ul", { className: "try-deltas" }, ...changes.slice(0, 8).map((change) => el("li", {
+    textContent: `Turn ${change.turn.idx + 1} · layer ${change.layer}, feature ${change.index} · ${signalScore(change.before)} → ${signalScore(change.after)}`,
+  })));
+  box.replaceChildren(
+    el("h3", { textContent: "Original and variant" }),
+    el("div", { className: "try-replies" }, ...replies.map((reply, i) => el("div", {},
+      el("strong", { textContent: i ? "Variant reply" : "Original reply" }), el("p", { textContent: reply })))),
+    el("p", { textContent: `Same target in both graphs · token ${index + 1} ${JSON.stringify(before.trace.target)} · probability ${percent(before.trace.target_probability)} → ${percent(after.trace.target_probability)}` }),
+    el("p", { className: "note", textContent: "Both traces use the original reply prefix up to the selected token. The variant reply above was generated separately." }),
+    graphButtons,
+    el("h3", { textContent: "Largest signal changes" }),
+    changes.length ? list : el("p", { textContent: "No retained signal weights changed for this target." }),
+  );
 }
-init();
+
+function switchVersion(version) {
+  if (busy || (version === "variant" && !variant)) return;
+  active = version;
+  closeEditor();
+  drawChat();
+  drawTraceTools();
+  displayGraph();
+  drawComparison();
+}
+
+function reset(next = []) {
+  original = next;
+  variant = undefined;
+  traces.original = traces.variant = null;
+  selected.original = selected.variant = null;
+  comparison = null;
+  explanations = {};
+  $("prompt").value = "";
+  $("import").hidden = true;
+  $("upload").setAttribute("aria-expanded", "false");
+  say();
+  switchVersion("original");
+}
+
+async function newChat() {
+  if (stopping) return;
+  const owner = chatId;
+  chatId = chatIdentifier();
+  stopping = true;
+  currentOperation?.abort();
+  currentOperation = null;
+  preview = null;
+  busy = false;
+  reset();
+  $("prompt").focus();
+  say("Stopping work from the previous chat…");
+  try {
+    let result;
+    do {
+      result = await request("/cancel", {}, { owner });
+    } while (result.stopping);
+    say();
+  } catch (error) {
+    say(error.message, true);
+  } finally {
+    stopping = false;
+    drawChat();
+    drawTraceTools();
+  }
+}
+
+const sample = [
+  { role: "user", text: "My pickup address is 42 Market Street. Remember it." },
+  { role: "assistant", text: "I’ll remember 42 Market Street." },
+  { role: "user", text: "The pickup moved to 18 River Street. Where should I go? Reply with just the address." },
+];
+
+$("compose").addEventListener("submit", (event) => {
+  event.preventDefault();
+  void send($("prompt").value.trim());
+});
+$("editor").addEventListener("submit", (event) => {
+  event.preventDefault();
+  void runVariant($("revision").value.trim());
+});
+$("cancel").addEventListener("click", closeEditor);
+$("append").addEventListener("click", () => openEditor(thread().length, true));
+$("original").addEventListener("click", () => switchVersion("original"));
+$("variant").addEventListener("click", () => switchVersion("variant"));
+$("discard").addEventListener("click", () => {
+  variant = traces.variant = selected.variant = comparison = null;
+  explanations.variant = "";
+  say();
+  switchVersion("original");
+});
+$("keep").addEventListener("click", () => {
+  original = variant;
+  traces.original = comparison ? null : traces.variant;
+  selected.original = selected.variant;
+  variant = traces.variant = selected.variant = comparison = null;
+  explanations = {};
+  say();
+  switchVersion("original");
+});
+$("new").addEventListener("click", () => void newChat());
+$("load").addEventListener("click", () => reset(transcriptThread(sample, nextId)));
+$("upload").addEventListener("click", () => {
+  const form = $("import");
+  form.hidden = !form.hidden;
+  $("upload").setAttribute("aria-expanded", String(!form.hidden));
+  if (!form.hidden) $("transcript").focus();
+});
+$("import").addEventListener("submit", (event) => {
+  event.preventDefault();
+  if (busy) return;
+  try { reset(transcriptThread(parseTranscript($("transcript").value, { omitSystem: false }), nextId)); }
+  catch (error) { say(error.message, true); }
+});
+$("token").addEventListener("change", () => { selected[active].index = Number($("token").value); });
+$("trace").addEventListener("click", () => void during(async (run, signal) => {
+  const picked = selected[active];
+  const status = active === "variant" ? "Tracing the selected variant token…" : "Tracing the selected token…";
+  say(status);
+  $("graph-note").textContent = status;
+  try {
+    traces[active] = await measure(thread(), thread().findIndex(({ id }) => id === picked.id), picked.index, run);
+  } catch (error) {
+    if (!signal.aborted) $("graph-note").textContent = error.message;
+    throw error;
+  }
+  comparison = null;
+  explanations[active] = "";
+  displayGraph();
+  drawComparison();
+  say();
+}));
+$("compare").addEventListener("click", () => void during(async (run) => {
+  await compareGraphs(run);
+  say();
+}));
+$("explain").addEventListener("click", () => void during(async (run) => {
+  const result = traces[active];
+  const id = `turn-${focusedTurn}`;
+  const targetEdges = result.trace.circuit?.edges
+    .filter((edge) => edge.target_id === result.trace.circuit.target_id).slice(0, 5).map(({ id: edgeId }) => edgeId);
+  const selection = result.trace.evidence.some((evidence) => evidence.id === id)
+    ? { evidence_id: id } : targetEdges?.length ? { edge_ids: targetEdges } : {};
+  say("Gemma is reading the trace…");
+  const response = await run(`/${result.id}/explain`, selection);
+  explanations[active] = response.text;
+  $("explanation").hidden = false;
+  $("explanation").textContent = response.text;
+  say();
+}));
+
+if (entryOptions.has("correction")) {
+  try {
+    const { messages, answer } = JSON.parse(sessionStorage.getItem(correctionDraftKey));
+    reset(transcriptThread([...messages, { role: "assistant", content: answer }].map(({ role, content }) =>
+      ({ role, text: content })), nextId));
+    sessionStorage.removeItem(correctionDraftKey);
+  } catch { say("No correction draft is available in this tab.", true); }
+} else if (entryOptions.has("example")) reset(transcriptThread(sample, nextId));
+
+drawChat();
+drawTraceTools();
+request("/capabilities").then((state) => {
+  live = state.live;
+  $("worker").textContent = live ? "Gemma worker configured" : state.reason ?? "Gemma is offline. Start the server with make demo-chat.";
+  drawChat();
+  drawTraceTools();
+}).catch(() => { $("worker").textContent = "The model service could not be reached."; });

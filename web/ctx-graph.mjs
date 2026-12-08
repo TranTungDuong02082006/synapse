@@ -21,7 +21,7 @@ export function influenceMap(canvas, tooltip, { onPick } = {}) {
         .sort((a, b) => Math.abs(b.support) - Math.abs(a.support)).slice(0, TOP_PER_TURN)
         .map((f) => ({ ...f, share: Math.abs(f.support) / strongest })),
     }));
-    return { turns, answer: c.reply, stale: c.chosen === "old", lead: c.verdict.lead_turn };
+    return { turns, answer: c.reply, targetLabel: c.targetLabel, stale: c.chosen === "old", lead: c.verdict.lead_turn };
   }
 
   function layout() {
@@ -132,7 +132,7 @@ export function influenceMap(canvas, tooltip, { onPick } = {}) {
     roundRect(a.x, a.y, a.w, a.h, 6);
     ctx.fill(); ctx.stroke();
     ctx.fillStyle = muted; ctx.font = "10px system-ui, sans-serif";
-    ctx.fillText("ANSWER", a.x + 10, a.y + 13);
+    ctx.fillText(data.targetLabel?.toUpperCase() ?? "ANSWER", a.x + 10, a.y + 13);
     ctx.fillStyle = ink; ctx.font = "600 14px system-ui, sans-serif";
     ctx.fillText(fit(`“${data.answer}”`, a.w - 16), a.x + 10, a.y + 30);
     ctx.restore();
@@ -184,7 +184,7 @@ export function influenceMap(canvas, tooltip, { onPick } = {}) {
     summary() {
       if (!data) return "";
       const n = data.turns.reduce((s, t) => s + t.features.length, 0);
-      return `Influence map: ${data.turns.length} turns, ${n} strongest internal signals, all leading to the answer “${data.answer}”.`;
+      return `Influence map: ${data.turns.length} turns, ${n} strongest internal signals, all leading to the ${data.targetLabel?.toLowerCase() ?? "answer"} “${data.answer}”.`;
     },
   };
 }
