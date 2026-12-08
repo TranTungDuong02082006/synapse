@@ -1,5 +1,7 @@
 # Synapse design system
 
+The current desktop workspace uses the same dark forest palette for the scene, transcript, inspector, reports and forms. The design catalogue opens in dark mode and retains its optional appearance previews. Shared type and surface values live in `web/foundations.css`; the debugger layout lives in `web/workbench.css`. Source Sans 3 is bundled locally for controls, prose and measurements. Georgia carries editorial headings. The case browser, graph and diagnosis/transcript inspector stay side by side. Try yours allocates more space to the graph when a trace or comparison is available. Study evidence and the atlas use aligned numeric tables. The historical Analyze URL forwards to Try yours. The notes below also document the earlier standalone Analyze and Timeline designs.
+
 The Analyze workspace now has an intentionally separate **Attribution observatory**
 direction in `web/attribution-space.css`: abyss `#05090e`, instrument `#101820`,
 mist `#e9edf0`, input amber `#f5bc79`, feature cyan `#87dce5`, and unexplained-signal

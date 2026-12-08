@@ -1,31 +1,31 @@
 /* Synapse 1.0 — semantic tokens. See /DESIGN.md in the repository. */
 :root {
-  color-scheme: light;
-  --canvas: #f5f7f8;
-  --surface: #ffffff;
-  --surface-inset: #edf2f3;
-  --surface-hover: #e7eeef;
-  --ink: #192b30;
-  --ink-secondary: #4b6269;
-  --ink-tertiary: #596e75;
-  --ink-disabled: #7d9096;
-  --line: #dce4e6;
-  --control-line: #738990;
-  --accent: #08786f;
-  --accent-hover: #06685f;
-  --accent-soft: #e3f3ef;
-  --on-accent: #ffffff;
-  --warning: #825009;
-  --warning-soft: #fcf2df;
-  --danger: #b13e4b;
-  --danger-soft: #fcecef;
-  --focus: #08786f;
-  --font-ui: "Segoe UI Variable Text", "Segoe UI", -apple-system, BlinkMacSystemFont, sans-serif;
+  color-scheme: dark;
+  --canvas: var(--forest);
+  --surface: var(--sheet-surface);
+  --surface-inset: var(--sheet-inset);
+  --surface-hover: var(--sheet-selected);
+  --ink: var(--sheet-ink);
+  --ink-secondary: var(--sheet-muted);
+  --ink-tertiary: #91a6ad;
+  --ink-disabled: #728990;
+  --line: var(--sheet-rule);
+  --control-line: #64818a;
+  --accent: var(--leaf);
+  --accent-hover: #91e5d9;
+  --accent-soft: #183c38;
+  --on-accent: #102b28;
+  --warning: #f0c178;
+  --warning-soft: #382d1e;
+  --danger: #ffa5ae;
+  --danger-soft: #3c252c;
+  --focus: var(--leaf);
+  --font-ui: var(--synapse-body);
   --font-mono: "Cascadia Code", "SFMono-Regular", Consolas, "Liberation Mono", monospace;
-  --text-xs: .75rem;
-  --text-sm: .8125rem;
+  --text-xs: .875rem;
+  --text-sm: .9375rem;
   --text-label: .875rem;
-  --text-body: .9375rem;
+  --text-body: 1.0625rem;
   --text-section: 1.25rem;
   --text-title: 2rem;
   --text-display: 2.5rem;
@@ -46,50 +46,49 @@
   --control-height: 2.75rem;
 }
 
-/* Same semantic roles in both modes; no inverted illustrations or filters. */
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
-    color-scheme: dark;
-    --canvas: #101719;
-    --surface: #172124;
-    --surface-inset: #111b1e;
-    --surface-hover: #233237;
-    --ink: #e6eef0;
-    --ink-secondary: #a9bbc0;
-    --ink-tertiary: #91a6ad;
-    --ink-disabled: #728990;
-    --line: #2c3a3f;
-    --control-line: #64818a;
-    --accent: #74d9cb;
-    --accent-hover: #91e5d9;
-    --accent-soft: #183c38;
-    --on-accent: #102b28;
-    --warning: #f0c178;
-    --warning-soft: #382d1e;
-    --danger: #ffa5ae;
-    --danger-soft: #3c252c;
-    --focus: #74d9cb;
-  }
+:root[data-theme="light"] {
+  color-scheme: light;
+  --canvas: #f4f1e7;
+  --surface: #fcfaf3;
+  --surface-inset: #e8e8dc;
+  --surface-hover: #e7eeef;
+  --ink: #20352e;
+  --ink-secondary: #526359;
+  --ink-tertiary: #596e75;
+  --ink-disabled: #7d9096;
+  --line: #c7ccbd;
+  --control-line: #738990;
+  --accent: #315e45;
+  --accent-hover: #06685f;
+  --accent-soft: #e3f3ef;
+  --on-accent: #ffffff;
+  --warning: #825009;
+  --warning-soft: #fcf2df;
+  --danger: #b13e4b;
+  --danger-soft: #fcecef;
+  --focus: #08786f;
 }
-:root[data-theme="dark"] {
-  color-scheme: dark;
-  --canvas: #101719;
-  --surface: #172124;
-  --surface-inset: #111b1e;
-  --surface-hover: #233237;
-  --ink: #e6eef0;
-  --ink-secondary: #a9bbc0;
-  --ink-tertiary: #91a6ad;
-  --ink-disabled: #728990;
-  --line: #2c3a3f;
-  --control-line: #64818a;
-  --accent: #74d9cb;
-  --accent-hover: #91e5d9;
-  --accent-soft: #183c38;
-  --on-accent: #102b28;
-  --warning: #f0c178;
-  --warning-soft: #382d1e;
-  --danger: #ffa5ae;
-  --danger-soft: #3c252c;
-  --focus: #74d9cb;
+@media (prefers-color-scheme: light) {
+  :root[data-theme="system"] {
+    color-scheme: light;
+    --canvas: #f4f1e7;
+    --surface: #fcfaf3;
+    --surface-inset: #e8e8dc;
+    --surface-hover: #e7eeef;
+    --ink: #20352e;
+    --ink-secondary: #526359;
+    --ink-tertiary: #596e75;
+    --ink-disabled: #7d9096;
+    --line: #c7ccbd;
+    --control-line: #738990;
+    --accent: #315e45;
+    --accent-hover: #06685f;
+    --accent-soft: #e3f3ef;
+    --on-accent: #ffffff;
+    --warning: #825009;
+    --warning-soft: #fcf2df;
+    --danger: #b13e4b;
+    --danger-soft: #fcecef;
+    --focus: #08786f;
+  }
 }

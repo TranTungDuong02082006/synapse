@@ -59,7 +59,7 @@ export function influenceMap(canvas, tooltip, { onPick } = {}) {
     const green = css("--accent", "#dcfa9d"), coral = css("--warning", "#f2b59f");
     const ink = css("--ink", "#f3f2e7"), muted = css("--muted", "#a6bbb5"), line = css("--line", "#30423e"), surface = css("--surface", "#101c1d");
     ctx.clearRect(0, 0, box.width, box.height);
-    ctx.font = "12px system-ui, sans-serif";
+    ctx.font = "14px 'Source Sans 3', sans-serif";
     ctx.textBaseline = "middle";
     const a = data.answerBox, ax = a.x, ay = a.y + a.h / 2;
     hits = [];
@@ -131,9 +131,9 @@ export function influenceMap(canvas, tooltip, { onPick } = {}) {
     ctx.lineWidth = 2;
     roundRect(a.x, a.y, a.w, a.h, 6);
     ctx.fill(); ctx.stroke();
-    ctx.fillStyle = muted; ctx.font = "10px system-ui, sans-serif";
+    ctx.fillStyle = muted; ctx.font = "12px 'Source Sans 3', sans-serif";
     ctx.fillText(data.targetLabel?.toUpperCase() ?? "ANSWER", a.x + 10, a.y + 13);
-    ctx.fillStyle = ink; ctx.font = "600 14px system-ui, sans-serif";
+    ctx.fillStyle = ink; ctx.font = "600 14px 'Source Sans 3', sans-serif";
     ctx.fillText(fit(`“${data.answer}”`, a.w - 16), a.x + 10, a.y + 30);
     ctx.restore();
   }

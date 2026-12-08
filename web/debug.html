@@ -2,11 +2,14 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
+  <style>@view-transition { navigation: auto; }</style>
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Context debugger · Synapse</title>
   <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/foundations.css">
   <link rel="stylesheet" href="/studio.css">
   <link rel="stylesheet" href="/debug.css">
+  <link rel="stylesheet" href="/workbench.css">
   <link rel="stylesheet" href="/tesseract-logo.css">
   <script type="importmap">{"imports":{"three":"/vendor/three/build/three.module.min.js","three/addons/":"/vendor/three/examples/jsm/"}}</script>
   <script type="module" src="/debug.js"></script>
@@ -24,17 +27,21 @@
     </nav>
   </header>
   <main class="debug">
-    <section class="intro">
-      <h1>Why did the assistant keep the old answer?</h1>
-      <p>A user corrects something, and the assistant carries on with the old value. Pick a failing conversation to see which turn misled it, and which fix worked.</p>
-      <ul id="headline" class="headline" aria-label="Study headline numbers"><li>Loading the study…</li></ul>
-    </section>
-
     <div id="status" role="status" aria-live="polite" class="status"></div>
 
     <section id="tab-debugger" class="tab" aria-label="Case debugger">
+      <div class="workspace-heading">
+        <h1>Case debugger</h1>
+        <details class="intro study-overview">
+          <summary>Study overview</summary>
+          <h2>Why did the assistant keep the old answer?</h2>
+          <p>A user corrects something, and the assistant carries on with the old value. Pick a failing conversation to see which turn misled it, and which fix worked.</p>
+          <ul id="headline" class="headline" aria-label="Study headline numbers"><li>Loading the study…</li></ul>
+        </details>
+      </div>
       <div class="workbench">
         <aside class="case-list" aria-label="Conversations">
+          <h2>Conversations</h2>
           <div class="filters">
             <label>Show<select id="outcome"><option value="stale">Stale answers</option><option value="updated">Updated correctly</option><option value="">All</option></select></label>
             <label>Families<select id="split"><option value="">All</option><option value="holdout">Held-out only</option><option value="discovery">Discovery only</option></select></label>
@@ -42,9 +49,9 @@
           <ol id="cases" class="cases"></ol>
         </aside>
         <div class="stage">
+          <div class="case-toolbar"><p id="case-identity"></p><label class="method">Rank turns by<select id="method"></select></label></div>
           <header class="case-head">
             <div><h2 id="case-title">Choose a conversation</h2><p id="case-sub"></p></div>
-            <label class="method">Rank turns by<select id="method"></select></label>
           </header>
           <div id="map-wrap" class="map-wrap" hidden>
             <div class="map-bar">
@@ -59,7 +66,6 @@
               <div id="space-host" class="space-host"></div>
               <div id="selected" class="selected" hidden><span class="selected-label">Selected</span><strong id="selected-title"></strong><p id="selected-text"></p></div>
             </div>
-            <p id="map-hint" class="map-hint map-hint-line">Drag to move · scroll to zoom · hover a node to preview its path · click to pin it</p>
             <canvas id="map" role="img" aria-label="Influence map" hidden></canvas>
             <div id="map-tip" class="map-tip" hidden></div>
             <section id="flow" class="flow" aria-label="Pinned flow">
@@ -75,18 +81,26 @@
               <ol id="flow-steps" class="flow-steps"></ol>
               <p id="flow-note" class="flow-note"></p>
             </section>
+            <p id="map-hint" class="map-hint map-hint-line">Drag to move · scroll to zoom · hover a node to preview its path · click to pin it</p>
             <p class="map-key"><span><i class="key-line"></i>Solid: pushes toward the answer given</span><span><i class="key-line against"></i>Dashed: pushes against it</span><span>Thicker or brighter means stronger</span><span>Left to right: the conversation in order, signals from early to late layers of the model, the answer</span></p>
           </div>
-        <article class="case" aria-live="polite">
-          <p id="legend" class="legend" hidden><span><i class="bar-swatch support"></i>How much the model leaned on it</span><span><i class="bar-swatch effect"></i>What happens to the answer if it is removed</span></p>
-          <ol id="turns" class="turns"></ol>
-        </article>
+
         </div>
-        <aside class="verdict" aria-label="Diagnosis and fixes">
-          <section id="diagnosis" hidden><h2>What went wrong</h2><div id="diagnosis-text"></div></section>
-          <section id="fixes" hidden><h2>What fixes it</h2><p class="note" id="fix-note"></p><ul id="fix-list" class="fix-list"></ul><div id="fix-kit"></div></section>
-          <section id="similar" hidden><h2>Similar failures</h2><p class="note">Found with Relate: other failing conversations that light up the same internal signals, and what repaired them.</p><ul id="similar-list" class="similar-list"></ul><ul id="similar-fixes" class="fix-list"></ul></section>
-          <section id="features" hidden><h2>Features behind the lead turn</h2><p class="note">Transcoder features with the most influence on the answer margin. Labels are positions in the model, not verified meanings.</p><ul id="feature-list" class="feature-list"></ul></section>
+        <aside class="inspector reading-panel" aria-label="Case inspector">
+          <div class="inspector-switch" role="group" aria-label="Case detail">
+            <button id="show-evidence" aria-controls="case-verdict" aria-pressed="true">Diagnosis</button>
+            <button id="show-transcript" aria-controls="case-transcript" aria-pressed="false">Transcript</button>
+          </div>
+          <article id="case-transcript" class="case reading-panel" hidden aria-live="polite">
+            <p id="legend" class="legend" hidden><span><i class="bar-swatch support"></i>How much the model leaned on it</span><span><i class="bar-swatch effect"></i>What happens to the answer if it is removed</span></p>
+            <ol id="turns" class="turns"></ol>
+          </article>
+          <div id="case-verdict" class="verdict">
+            <section id="diagnosis" hidden><h2>What went wrong</h2><div id="diagnosis-text"></div><button id="lead-turn" type="button"></button></section>
+            <section id="fixes" hidden><h2>What fixes it</h2><p class="note" id="fix-note"></p><ul id="fix-list" class="fix-list"></ul><div id="fix-kit"></div></section>
+            <section id="similar" hidden><h2>Similar failures</h2><p class="note">Found with Relate: other failing conversations that light up the same internal signals, and what repaired them.</p><ul id="similar-list" class="similar-list"></ul><ul id="similar-fixes" class="fix-list"></ul></section>
+            <section id="features" hidden><h2>Features behind the lead turn</h2><p class="note">Transcoder features with the most influence on the answer margin. Labels are positions in the model, not verified meanings.</p><ul id="feature-list" class="feature-list"></ul></section>
+          </div>
         </aside>
       </div>
     </section>
@@ -97,7 +111,7 @@
         <button id="try-new" type="button">New chat</button>
       </header>
       <div class="try-layout">
-        <section class="case try-chat" aria-label="Conversation">
+        <section class="case try-chat reading-panel" aria-label="Conversation">
           <div id="try-versions" class="try-actions" hidden>
             <div class="seg" role="group" aria-label="Conversation version">
               <button id="try-original" type="button" aria-pressed="true">Original</button>
@@ -149,11 +163,14 @@
     </section>
 
     <section id="tab-evidence" class="tab" aria-label="Study evidence" hidden>
-      <div id="evidence"></div>
+      <div class="report-layout reading-panel">
+        <nav aria-label="Study sections" id="report-nav"><h2>Study evidence</h2></nav>
+        <article id="evidence"></article>
+      </div>
     </section>
 
     <section id="tab-mechanism" class="tab" aria-label="Mechanism atlas" hidden>
-      <div id="mechanism"></div>
+      <article id="mechanism" class="reading-panel atlas-report"></article>
     </section>
   </main>
 </body>

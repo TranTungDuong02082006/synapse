@@ -2,16 +2,15 @@
 (() => {
   const key = "synapse-appearance";
   const allowed = ["system", "light", "dark"];
-  let preference = "system";
+  let preference = "dark";
   try {
     const saved = localStorage.getItem(key);
     if (allowed.includes(saved)) preference = saved;
   } catch { /* A blocked storage API must not prevent rendering. */ }
 
   function apply(value) {
-    preference = allowed.includes(value) ? value : "system";
-    if (preference === "system") document.documentElement.removeAttribute("data-theme");
-    else document.documentElement.dataset.theme = preference;
+    preference = allowed.includes(value) ? value : "dark";
+    document.documentElement.dataset.theme = preference;
     document.querySelectorAll("[data-theme-select]").forEach((select) => {
       select.value = preference;
     });
@@ -32,6 +31,6 @@
   else initialize();
 
   window.addEventListener("storage", (event) => {
-    if (event.key === key || event.key === null) apply(event.newValue || "system");
+    if (event.key === key || event.key === null) apply(event.newValue || "dark");
   });
 })();

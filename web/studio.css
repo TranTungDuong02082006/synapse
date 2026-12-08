@@ -1,14 +1,13 @@
 /* Hallmark · custom direction · living circuit · studio and app screens */
-@view-transition { navigation: auto; }
 :root {
   color-scheme: dark;
-  --paper: #091011;
-  --surface: #101c1d;
-  --raised: #172827;
-  --ink: #f3f2e7;
-  --muted: #a6bbb5;
-  --line: #30423e;
-  --accent: #dcfa9d;
+  --paper: var(--sheet);
+  --surface: var(--sheet-surface);
+  --raised: var(--sheet-inset);
+  --ink: var(--sheet-ink);
+  --muted: var(--sheet-muted);
+  --line: var(--sheet-rule);
+  --accent: var(--leaf);
   --accent-ink: #172216;
   --accent-hover: #efffc9;
   --warning: #f2b59f;
@@ -21,8 +20,8 @@
   --graph-core: #172b25;
   --graph-node: #11201e;
   --shadow: #030809;
-  --display: "Iowan Old Style", "Palatino", Georgia, serif;
-  --body: system-ui, sans-serif;
+  --display: var(--synapse-display, Georgia, serif);
+  --body: var(--synapse-body, system-ui, sans-serif);
   --mono: ui-monospace, monospace;
 }
 * { box-sizing: border-box; }
@@ -78,12 +77,12 @@ textarea { padding: .65rem .75rem; resize: vertical; }
 .hero-copy, .hero-footer { opacity: calc(1 - var(--flight) * 1.07); }
 .hero-copy { width: fit-content; transform: translateY(calc(var(--flight) * -28px)); }
 .hero h1 {
-  font: normal clamp(4.5rem, 9.45vw, 10rem)/.85 var(--display);
-  letter-spacing: -.075em;
+  font: normal clamp(4.5rem, 7.9vw, 8.75rem)/.93 var(--display);
+  letter-spacing: -.045em;
   margin: 0 0 1.7rem;
 }
 .hero h1 span { display: block; animation: title-in 1s both cubic-bezier(.18,.75,.22,1); }
-.hero h1 span + span { color: var(--accent); animation-delay: .12s; }
+.hero h1 span + span { font-style: italic; color: var(--accent); animation-delay: .12s; }
 .hero-actions { animation: hero-in .8s .38s both cubic-bezier(.18,.75,.22,1); }
 .hero-copy p { max-width: 30ch; font-size: clamp(1rem, 1.35vw, 1.2rem); color: var(--muted); margin: 0 0 1.5rem; }
 .enter-workspace { position: relative; min-width: 12rem; isolation: isolate; overflow: hidden; touch-action: manipulation; user-select: none; -webkit-touch-callout: none; }
@@ -113,7 +112,13 @@ textarea { padding: .65rem .75rem; resize: vertical; }
   padding-top: .9rem;
   border-top: 1px solid var(--intro-rule);
 }
-.hero-example { margin-left: auto; }
+.hero-example { margin-inline-start: 18px; font-size: 17px; }
+.hero-copy p { max-width: 42ch; font-size: clamp(18px,1.55vw,23px); }
+.hero-copy p strong { color: var(--ink); font-weight: 600; }
+.hero-copy del { text-decoration-color: var(--warning); }
+.hold-hint, .scene-hint { font: 14px/1.5 var(--body); }
+::selection { color: #162a21; background: #d6efa3; }
+summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 .workspace-window {
   position: fixed;
   inset: 0;
@@ -276,4 +281,22 @@ label { font-size: .92rem; }
   *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
   .hero * { animation-delay: 0ms !important; }
   .preview-ready .hold-hint, .scene-ready .scene-hint { display: none; }
+}
+
+/* The correction worksheet keeps both observations on the same baseline. */
+.correction-page { background: var(--sheet); }
+.correction-page .studio-header { height: 62px; background: #101e19; }
+.correction-page .correction { max-width: 1360px; margin: auto; padding-block: 32px 64px; }
+.correction-grid { grid-template-columns: 1fr; border-width: 1px 0 0; }
+.correction-grid > .composer, .correction-grid > .observation { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 16px 28px; padding: 20px 0; }
+.correction-grid h2, .observation > :not(.correction-reply) { grid-column: 1 / -1; }
+.correction-grid h2, .correction-result h2 { font: 400 28px/1.15 var(--display); }
+.setup-field label { display: block; margin-bottom: 5px; }
+.correction-grid textarea { background: var(--surface); }
+.correction-grid .correction-reply { background: var(--sheet-inset); border: 0; padding: 18px; }
+.correction-reply label { font: 400 22px/1.15 var(--display); }
+.correction-page .studio-heading p { font-size: 17px; }
+.correction-result { background: var(--sheet-surface); }
+@media(max-width:760px) {
+  .correction-grid > .composer, .correction-grid > .observation { grid-template-columns: 1fr; }
 }

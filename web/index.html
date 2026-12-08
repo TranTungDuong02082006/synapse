@@ -2,11 +2,13 @@
 <html lang="en" data-type="software">
 <head>
   <meta charset="utf-8">
+  <style>@view-transition { navigation: auto; }</style>
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="page-type" content="software">
   <meta name="site-kind" content="software">
   <title>Synapse · Why did the assistant keep the old answer?</title>
   <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/foundations.css">
   <link rel="stylesheet" href="/studio.css">
   <link rel="stylesheet" href="/tesseract-logo.css">
   <script type="module" src="/intro.js"></script>
@@ -19,14 +21,15 @@
     <div class="hero-copy">
       <h1><span>Find the turn</span><span>that misled it.</span></h1>
       <div class="hero-actions">
-        <p>A user corrects a fact and the assistant still answers with the old one. See which turn drove the reply, and which fix worked.</p>
+        <p>The user changed <del>Standard</del> to <strong>Ground</strong>.<br>Why did the assistant still say Standard?</p>
         <a class="primary enter-workspace" href="/debug.html" draggable="false"><span>Open the debugger</span><span aria-hidden="true">↗</span></a>
+        <a class="hero-example quiet-link" href="/debug.html#debugger?case=shipping_service-014">Explore this case <span aria-hidden="true">↗</span></a>
         <span class="hold-hint" aria-hidden="true">Hold to zoom into the debugger</span>
       </div>
     </div>
     <div class="hero-footer">
       <span class="scene-hint" aria-hidden="true"><i></i>Move to orbit <b>·</b> Click to pulse</span>
-      <a class="hero-example quiet-link" href="/debug.html#debugger?case=shipping_service-014">Open a stale-answer example <span aria-hidden="true">↗</span></a>
+
     </div>
   </main>
   <div class="workspace-window" hidden inert aria-hidden="true">

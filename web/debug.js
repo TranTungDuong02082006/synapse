@@ -78,10 +78,11 @@ async function openCase(id) {
 
 function renderCase() {
   const c = current, v = c.verdict;
-  $("case-title").textContent = `${c.family.replaceAll("_", " ")} · ${c.id}`;
-  $("case-sub").textContent = c.chosen === "old"
-    ? `The user changed “${c.old}” to “${c.new}”. The assistant still answered “${c.reply}”.`
-    : `The user changed “${c.old}” to “${c.new}”. The assistant answered “${c.reply}”.`;
+  $("case-identity").textContent = `${c.family.replaceAll("_", " ")} · ${c.id}`;
+  $("case-title").textContent = c.chosen === "old"
+    ? `Expected “${c.new}”. Answered “${c.reply}”.`
+    : `The reply follows the correction: “${c.reply}”.`;
+  $("case-sub").textContent = `User correction: “${c.old}” → “${c.new}”`;
   $("legend").hidden = false;
   graph.show(c, method);
   const turns = c.turns.map((t) => turnCard(t, v));
@@ -91,6 +92,8 @@ function renderCase() {
   $("turns").replaceChildren(...turns);
 
   $("diagnosis").hidden = false;
+  $("lead-turn").textContent = `Read turn ${v.lead_turn + 1} in transcript`;
+  $("diagnosis").querySelector("h2").textContent = c.chosen === "old" ? "What went wrong" : "Why the update worked";
   $("diagnosis-text").replaceChildren(...v.text.map((line) => el("p", { textContent: line })));
 
   const fixes = $("fixes");
@@ -141,6 +144,7 @@ function turnCard(t, v) {
   }
   const card = el("li", { className: classes }, parts);
   card.dataset.idx = t.idx;
+  card.tabIndex = -1;
   if (scored) {
     card.addEventListener("pointerenter", () => { graph.preview(t.idx); flag(t.idx); });
     card.addEventListener("pointerleave", () => { graph.preview(null); flag(null); });
@@ -183,6 +187,7 @@ function renderEvidence() {
     return g ? table(["Method", "Agreement with the removal check [95% range]", "Picks the same top turn"],
       Object.values(g.methods).map((m) => [m.label, ci(m.rho), ci(m.top1, pct)]), (r) => (r[0].startsWith("Synapse (attr") ? "me" : /Random|recent/.test(r[0]) ? "dim" : "")) : null;
   };
+  out.push(el("h2", { textContent: "Turn rankings" }));
   for (const [key, title] of [["holdout/stale/all_cases", "Unseen conversation types, failures only"], ["discovery/stale/all_cases", "Types used for tuning, failures only"],
     ["holdout/all/all_cases", "Unseen conversation types, all conversations"], ["holdout/stale/fresh", "Unseen types, conversations made after the method was fixed"]]) {
     const t = diagRows(key);
@@ -201,6 +206,14 @@ function renderEvidence() {
     el("h2", { textContent: "Provenance" }),
     el("p", { textContent: `Model ${s.study.model} · transcoder ${s.study.transcoder} · ${s.study.dtype} on ${s.study.device} · seed ${s.study.seed}. The headline method was chosen before looking at the unseen types.` }));
   root.replaceChildren(...out);
+  const nav = $("report-nav");
+  const headings = [...root.querySelectorAll("h2")];
+  for (const heading of headings) {
+    const jump = el("button", { type: "button", textContent: heading.textContent });
+    heading.tabIndex = -1;
+    jump.addEventListener("click", () => heading.focus());
+    nav.append(jump);
+  }
 }
 
 /* ---------- mechanism ---------- */
@@ -211,6 +224,15 @@ async function renderMechanism() {
   if (sig) {
     const best = Object.entries(sig.structural_best_auroc).filter(([, v]) => v != null).sort((a, b) => b[1] - a[1])[0];
     const verdict = sig.ci[1] < best[1] ? "does not beat" : sig.ci[0] > best[1] ? "clearly beats" : "is only a little better than";
+    const metrics = el("dl", { className: "atlas-measures" });
+    for (const [label, value] of [
+      ["Signature AUROC", sig.auroc.toFixed(2)],
+      ["Estimated range", sig.ci.map(x => x.toFixed(2)).join(" – ")],
+      ["Best simple rule", best[1].toFixed(2)],
+    ]) {
+      metrics.append(el("div", {}, el("dt", { textContent: label }), el("dd", { textContent: value })));
+    }
+    notes.push(metrics);
     notes.push(finding(`Relate learned, from some conversation types, which internal signals sit in old-value turns when the answer goes stale. On types it never saw, that pattern tells stale from correct answers with a score of ${sig.auroc.toFixed(2)} (0.5 is a coin flip, 1 is perfect; range ${sig.ci[0].toFixed(2)} to ${sig.ci[1].toFixed(2)}). That ${verdict} the simplest rule, ${RULES[best[0]] ?? best[0].replaceAll("_", " ")}, at ${best[1].toFixed(2)}.`));
     notes.push(finding("This is not a ready-made alarm. It shows that stale answers share internal signals across very different conversations, which only a database linking many conversations can show.", true));
   }
@@ -235,13 +257,31 @@ async function route() {
   else if (tab === "debugger" && !id && !current && firstCase) openCase(firstCase);
 }
 
+function showDetail(transcript) {
+  $("case-transcript").hidden = !transcript;
+  $("case-verdict").hidden = transcript;
+  $("show-transcript").setAttribute("aria-pressed", String(transcript));
+  $("show-evidence").setAttribute("aria-pressed", String(!transcript));
+}
+
 function flag(idx) {
   document.querySelectorAll("#turns .turn").forEach((n) => n.toggleAttribute("data-hot", idx != null && Number(n.dataset.idx) === idx));
 }
 async function boot() {
+  $("lead-turn").onclick = () => {
+    if (!current) return;
+    showDetail(true);
+    const turn = $("turns").querySelector(`[data-idx="${current.verdict.lead_turn}"]`);
+    turn?.focus();
+  };
+  $("show-transcript").onclick = () => showDetail(true);
+  $("show-evidence").onclick = () => showDetail(false);
   graph = createGraphPanel($("map-wrap"), (idx, how) => {
     flag(idx);
-    if (how === "click" && idx != null) document.querySelector(`#turns .turn[data-idx="${idx}"]`)?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    if (how === "click" && idx != null) {
+      showDetail(true);
+      document.querySelector(`#turns .turn[data-idx="${idx}"]`)?.scrollIntoView({ block: "nearest" });
+    }
   });
   const select = $("method");
   select.replaceChildren(...Object.entries(METHODS).map(([k, label]) => el("option", { value: k, textContent: label })));

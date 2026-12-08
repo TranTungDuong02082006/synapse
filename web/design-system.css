@@ -8,7 +8,7 @@
 .nav-note p { margin: var(--space-3) 0 0; font-size: var(--text-sm); color: var(--ink-tertiary); }
 .ds-main { min-width: 0; }
 .ds-hero { display: grid; grid-template-columns: 1.3fr 1fr; gap: var(--space-12); padding: var(--space-2) 0 var(--space-12); }
-.ds-hero h1 { font-size: var(--text-display); line-height: 1.15; margin-bottom: var(--space-5); }
+.ds-hero h1 { font: 400 clamp(42px, 4.7vw, 76px)/1.03 var(--synapse-display); line-height: 1.15; margin-bottom: var(--space-5); }
 .ds-lead { max-width: 54ch; margin-bottom: var(--space-6); color: var(--ink-secondary); }
 .hero-note { padding: var(--space-2) 0 0 var(--space-8); border-left: 1px solid var(--line); }
 .principle { display: flex; gap: var(--space-4); }
@@ -67,3 +67,5 @@
 @media (max-width: 1000px) { .ds-layout { grid-template-columns: minmax(0, 1fr); gap: var(--space-8); padding-top: var(--space-6); } .ds-nav { position: static; display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); border-bottom: 1px solid var(--line); padding-bottom: var(--space-4); } .ds-nav > .eyebrow, .nav-note { display: none; } .ds-nav a { margin-left: 0; padding: var(--space-2); border: 0; border-radius: var(--radius-sm); } }
 @media (max-width: 760px) { .specimen-grid, .evidence-specimen { grid-template-columns: minmax(0, 1fr); } .swatch-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-5) var(--space-3); } .ds-section-heading { align-items: flex-start; flex-direction: column; gap: var(--space-3); } .ds-section-heading > p { max-width: 60ch; } .accessibility-note { flex-direction: column; gap: var(--space-2); } }
 @media (max-width: 600px) { .ds-layout { padding: var(--space-4) var(--space-4) var(--space-6); } .ds-hero { padding-bottom: var(--space-8); } .ds-hero h1 { font-size: var(--text-title); } .hero-note { grid-template-columns: 1fr; gap: var(--space-4); } .principle { gap: var(--space-3); } .principle p { max-width: 45ch; } .ds-section { padding: var(--space-8) 0; } .brand-section { font-size: var(--text-sm); } .swatch-color { height: 72px; } .spacing-bar { width: calc(var(--step) * 3px); } }
+
+.turn-list .turn > p { font: var(--dialogue-font); max-width: var(--dialogue-measure); }

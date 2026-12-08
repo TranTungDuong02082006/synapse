@@ -2,20 +2,22 @@
 <html lang="en" data-type="software">
 <head>
   <meta charset="utf-8">
+  <style>@view-transition { navigation: auto; }</style>
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="page-type" content="software">
   <meta name="site-kind" content="software">
   <title>Test a correction · Synapse</title>
   <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/foundations.css">
   <link rel="stylesheet" href="/studio.css">
   <script type="module" src="/correction.js"></script>
 </head>
-<body>
+<body class="correction-page">
   <header class="studio-header">
     <a class="wordmark" href="/">Synapse<span aria-hidden="true">.</span></a>
     <nav><a href="/debug.html#try">Try yours</a></nav>
   </header>
-  <main class="studio correction">
+  <main class="studio correction reading-panel">
     <div class="studio-heading">
       <h1>Test a correction</h1>
       <p>Change a fact in a conversation and see whether the reply follows the update.</p>
@@ -24,16 +26,16 @@
       <div class="studio-grid correction-grid">
         <section class="composer" aria-labelledby="setup-title">
           <h2 id="setup-title">Set up your case</h2>
-          <label for="fact">Fact to update</label>
-          <input id="fact" type="text" maxlength="100" placeholder="Delivery date" required>
+          <div class="setup-field"><label for="fact">Fact to update</label>
+          <input id="fact" type="text" maxlength="100" placeholder="Delivery date" required></div>
           <div class="correction-values">
             <div><label for="original">Original value</label><input id="original" maxlength="100" placeholder="Tuesday" required></div>
             <div><label for="revised">Updated value</label><input id="revised" maxlength="100" placeholder="Friday" required></div>
           </div>
-          <label for="question">Question to ask both times</label>
-          <input id="question" maxlength="400" placeholder="What is the delivery date?" required>
-          <label for="correction-message">Correction message <span class="subtle">Optional</span></label>
-          <textarea id="correction-message" rows="2" maxlength="600" placeholder="Use the default correction or write your own."></textarea>
+          <div class="setup-field"><label for="question">Question to ask both times</label>
+          <input id="question" maxlength="400" placeholder="What is the delivery date?" required></div>
+          <div class="setup-field"><label for="correction-message">Correction message <span class="subtle">Optional</span></label>
+          <textarea id="correction-message" rows="2" maxlength="600" placeholder="Use the default correction or write your own."></textarea></div>
         </section>
         <section class="observation" aria-labelledby="replies-title">
           <h2 id="replies-title">Collect the replies</h2>
@@ -69,7 +71,7 @@
       <div id="reply-evidence" class="correction-values"></div>
       <div class="correction-controls">
         <button type="button" id="save-result">Download test report</button>
-        <button type="button" id="open-in-analyze">Open revised reply in Analyze</button>
+        <button type="button" id="open-in-analyze">Open revised reply in Try yours</button>
       </div>
     </section>
   </main>

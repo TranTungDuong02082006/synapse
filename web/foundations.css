@@ -1,0 +1,26 @@
+@font-face {
+  font-family: "Source Sans 3";
+  src: url("/vendor/source-sans/source-sans-3.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 200 900;
+  font-display: swap;
+}
+:root {
+  --synapse-body: "Source Sans 3", "Segoe UI", sans-serif;
+  --synapse-display: Georgia, "Times New Roman", serif;
+  --dialogue-font: 400 19px/1.55 var(--synapse-body);
+  --dialogue-measure: 68ch;
+  --forest: #12251f;
+  --sheet: var(--forest);
+  --sheet-surface: #101c1d;
+  --sheet-inset: #20342d;
+  --sheet-rule: #41564c;
+  --sheet-selected: #304b39;
+  --sheet-ink: #f3f2e7;
+  --sheet-muted: #aec1b6;
+  --leaf: #d6efa3;
+}
+.reading-panel {
+  color: var(--ink);
+  background: var(--paper);
+}
