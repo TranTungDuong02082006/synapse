@@ -1,0 +1,15 @@
+/* Functional screens share one text face with the graph, including canvas labels. */
+:is(.debug-page, .correction-page) {
+  --body: "IBM Plex Sans", "Source Sans 3", "Segoe UI", sans-serif;
+  --display: var(--body);
+  --mono: Consolas, "SFMono-Regular", "Liberation Mono", monospace;
+  --dialogue-font: 400 17px/1.55 var(--body);
+}
+:is(.debug-page, .correction-page) :is(h1, h2, h3) {
+  font-style: normal;
+  letter-spacing: -.022em;
+}
+.debug-page :is(.num, output, .meter, .flow-pos, .linkweight),
+.correction-page output {
+  font-variant-numeric: tabular-nums;
+}

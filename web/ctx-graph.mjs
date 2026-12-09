@@ -7,6 +7,7 @@ const MIN_SHARE = 0.04; // a signal under 4% of the strongest one is not drawn
 
 export function influenceMap(canvas, tooltip, { onPick } = {}) {
   const ctx = canvas.getContext("2d");
+  const font = getComputedStyle(canvas).fontFamily;
   let data = null, hits = [], hover = null, box = { width: 0, height: 0 };
   const css = (name, fallback) => getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback;
 
@@ -59,7 +60,7 @@ export function influenceMap(canvas, tooltip, { onPick } = {}) {
     const green = css("--accent", "#dcfa9d"), coral = css("--warning", "#f2b59f");
     const ink = css("--ink", "#f3f2e7"), muted = css("--muted", "#a6bbb5"), line = css("--line", "#30423e"), surface = css("--surface", "#101c1d");
     ctx.clearRect(0, 0, box.width, box.height);
-    ctx.font = "14px 'Source Sans 3', sans-serif";
+    ctx.font = `14px ${font}`;
     ctx.textBaseline = "middle";
     const a = data.answerBox, ax = a.x, ay = a.y + a.h / 2;
     hits = [];
@@ -131,9 +132,9 @@ export function influenceMap(canvas, tooltip, { onPick } = {}) {
     ctx.lineWidth = 2;
     roundRect(a.x, a.y, a.w, a.h, 6);
     ctx.fill(); ctx.stroke();
-    ctx.fillStyle = muted; ctx.font = "12px 'Source Sans 3', sans-serif";
+    ctx.fillStyle = muted; ctx.font = `12px ${font}`;
     ctx.fillText(data.targetLabel?.toUpperCase() ?? "ANSWER", a.x + 10, a.y + 13);
-    ctx.fillStyle = ink; ctx.font = "600 14px 'Source Sans 3', sans-serif";
+    ctx.fillStyle = ink; ctx.font = `600 14px ${font}`;
     ctx.fillText(fit(`“${data.answer}”`, a.w - 16), a.x + 10, a.y + 30);
     ctx.restore();
   }
@@ -177,6 +178,7 @@ export function influenceMap(canvas, tooltip, { onPick } = {}) {
 
   const observer = new ResizeObserver(() => { if (data) { layout(); draw(); } });
   observer.observe(canvas);
+  document.fonts.addEventListener("loadingdone", draw);
 
   return {
     show(c, method) { data = build(c, method); hover = null; layout(); draw(); },

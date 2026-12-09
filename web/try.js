@@ -1,5 +1,7 @@
 import { correctionDraftKey } from "./correction-model.mjs";
 import { createGraphPanel } from "./ctx-panel.mjs";
+import { desktop } from "./debug-preview/desktop.mjs";
+import { installChat } from "./debug-preview/chat.mjs";
 import { parseTranscript } from "./transcript.mjs";
 import { contextFor, forkThread, graphCase, MAX_PROMPTS, signalChanges, transcriptThread } from "./try-model.mjs";
 
@@ -54,6 +56,7 @@ for (const label of panel.querySelectorAll(".map-key span")) {
   }
 }
 $("graph").append(panel);
+const chatUI = desktop ? installChat(panel) : null;
 const viewer = createGraphPanel(panel, (idx, how) => {
   for (const node of $("thread").querySelectorAll("[data-idx]")) {
     node.toggleAttribute("data-hot", Number(node.dataset.idx) === idx);
@@ -124,8 +127,8 @@ function scrollThread() {
 
 function message(role, text, idx, ...actions) {
   const body = el("p", { textContent: text });
-  const article = el("article", { className: `turn ${role}` },
-    el("div", { className: "turn-top", textContent: role === "user" ? "You" : "Assistant" }), body);
+  const speaker = el("div", { className: "turn-top", textContent: role === "user" ? "You" : "Assistant" });
+  const article = el("article", { className: `turn ${role}` }, speaker, body);
   if (idx != null) {
     article.dataset.idx = idx;
     article.addEventListener("pointerenter", () => viewer.preview(idx));
@@ -160,8 +163,17 @@ function drawChat() {
     }
   }
   if (preview) list.push(...preview.nodes);
-  if (!list.length) list.push(el("p", { className: "note", textContent: "Start a conversation or load one to inspect." }));
+  if (!list.length) {
+    if (chatUI) list.push(el("div", {className:"chat-empty"},
+      el("h2", {textContent:"Inspect a conversation"}),
+      el("p", {textContent:live ? "Start with a prompt or a saved exchange. Select a reply to trace a token or compare a variant." : "Load the study example or paste a transcript to read it turn by turn."})));
+    else list.push(el("p", { className: "note", textContent: "Start a conversation or load one to inspect." }));
+  }
+  // The empty state temporarily hosts these same controls; keep them connected
+  // while the next set of message nodes replaces the old one.
+  if (chatUI && $("thread").contains($("load"))) $("compose").before($("load").parentElement);
   $("thread").replaceChildren(...list);
+  chatUI?.numberTurns();
   $("versions").hidden = !variant;
   $("append").hidden = !live || !thread().at(-1)?.reply || thread().length >= MAX_PROMPTS;
   $("append").disabled = busy;
@@ -183,8 +195,14 @@ function defaultToken(tokens) {
   return Math.max(0, tokens.findIndex((token) => /[\p{L}\p{N}]/u.test(token)));
 }
 
+function visibleTrace() {
+  const stored = traces[active];
+  if (!chatUI || comparison || stored?.replyId === selected[active]?.id) return stored;
+  return null;
+}
+
 function displayGraph() {
-  const result = traces[active];
+  const result = visibleTrace();
   focusedTurn = null;
   if (result) viewer.show(result.graph);
   else viewer.hide();
@@ -194,17 +212,18 @@ function displayGraph() {
       ? "The map groups retained model signals by conversation turn."
       : "No conversation-turn signal survived pruning for this token."}`
     : "Select an assistant reply and trace a token to see which turns contributed.";
-  const text = explanations[active];
+  const text = !chatUI || result ? explanations[active] : "";
   $("explanation").textContent = text ?? "";
   $("explanation").hidden = !text;
 }
 
 function drawTraceTools() {
   const picked = selected[active];
+  chatUI?.update({entries:thread(), picked, comparable:Boolean(variant), active});
   $("token-control").hidden = !picked;
   $("trace").hidden = !picked;
   $("trace").textContent = active === "variant" ? "Trace variant token" : "Trace token";
-  $("explain").hidden = !traces[active];
+  $("explain").hidden = !visibleTrace();
   $("compare").hidden = !(original.at(-1)?.reply && variant?.at(-1)?.reply);
   for (const name of ["token", "trace", "compare", "explain"]) $(name).disabled = busy || stopping || !live;
   if (picked) {
@@ -286,8 +305,14 @@ async function selectReply(index) {
   await during(async (run) => {
     const entry = await ensureReply(thread(), index, run);
     selected[active] = { id: entry.id, index: defaultToken(entry.tokens), tokens: entry.tokens };
+    if (chatUI) {
+      if (entry.id !== thread().at(-1)?.id) comparison = null;
+      chatUI.setOpen(true);
+      displayGraph();
+    }
     say("Select the reply token to trace.");
   });
+  if (selected[active]?.id === thread()[index]?.id) chatUI?.anchor(index);
 }
 
 async function measure(target, position, index, run, referenceId) {
@@ -387,15 +412,15 @@ function drawComparison() {
   const list = el("ul", { className: "try-deltas" }, ...changes.slice(0, 8).map((change) => el("li", {
     textContent: `Turn ${change.turn.idx + 1} · layer ${change.layer}, feature ${change.index} · ${signalScore(change.before)} → ${signalScore(change.after)}`,
   })));
+  const extra = [graphButtons, el("h3", { textContent: "Largest signal changes" }),
+    changes.length ? list : el("p", { textContent: "No retained signal weights changed for this target." })];
   box.replaceChildren(
     el("h3", { textContent: "Original and variant" }),
     el("div", { className: "try-replies" }, ...replies.map((reply, i) => el("div", {},
       el("strong", { textContent: i ? "Variant reply" : "Original reply" }), el("p", { textContent: reply })))),
     el("p", { textContent: `Same target in both graphs · token ${index + 1} ${JSON.stringify(before.trace.target)} · probability ${percent(before.trace.target_probability)} → ${percent(after.trace.target_probability)}` }),
     el("p", { className: "note", textContent: "Both traces use the original reply prefix up to the selected token. The variant reply above was generated separately." }),
-    graphButtons,
-    el("h3", { textContent: "Largest signal changes" }),
-    changes.length ? list : el("p", { textContent: "No retained signal weights changed for this target." }),
+    ...(chatUI ? [el("details", {className:"chat-comparison-details"}, el("summary", {textContent:"Graph selection and signal changes"}), ...extra)] : extra),
   );
 }
 
@@ -489,6 +514,7 @@ $("upload").addEventListener("click", () => {
   const form = $("import");
   form.hidden = !form.hidden;
   $("upload").setAttribute("aria-expanded", String(!form.hidden));
+  if (chatUI) drawTraceTools();
   if (!form.hidden) $("transcript").focus();
 });
 $("import").addEventListener("submit", (event) => {
@@ -547,7 +573,8 @@ drawChat();
 drawTraceTools();
 request("/capabilities").then((state) => {
   live = state.live;
+  chatUI?.worker(live);
   $("worker").textContent = live ? "Gemma worker configured" : state.reason ?? "Gemma is offline. Start the server with make demo-chat.";
   drawChat();
   drawTraceTools();
-}).catch(() => { $("worker").textContent = "The model service could not be reached."; });
+}).catch(() => { $("worker").textContent = "The model service could not be reached."; chatUI?.worker(false); });

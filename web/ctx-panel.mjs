@@ -6,7 +6,7 @@ const el = (tag, props = {}, ...kids) => {
   return node;
 };
 
-export function createGraphPanel(root, onTurn) {
+export function createGraphPanel(root, onTurn, presentation) {
   const $ = (id) => root.querySelector(`[data-graph-control="${id}"], [id="${id}"]`);
   let current, method, space, pendingSpace, view = "3d", density = null;
   const map = influenceMap($("map"), $("map-tip"), { onPick: onTurn });
@@ -27,6 +27,7 @@ export function createGraphPanel(root, onTurn) {
         onFailure: () => setView("flat"),
         onFlow: showFlow,
       });
+      presentation?.scene(space.space);
     } catch { space = null; }
     return space;
   }
@@ -39,7 +40,10 @@ export function createGraphPanel(root, onTurn) {
   /* The pinned flow: the route through the graph that runs through the node you hover or click. */
   let flowKey = "";
   function showFlow(snapshot) {
-    const { route, step, preview, isolated, flowFocus, following, motion } = snapshot;
+    const { route, step, isolated, flowFocus, following, motion } = snapshot;
+    // The desktop scene displays its own hover path. Its footer controls the pin.
+    presentation?.previewPath?.(snapshot, current);
+    const preview = presentation?.previewPath ? null : snapshot.preview;
     const shown = preview ?? route;
     const count = shown?.nodes.length ?? 0;
     $("flow-title").textContent = preview ? "Preview" : route ? "Pinned flow" : "No flow yet";
@@ -73,6 +77,7 @@ export function createGraphPanel(root, onTurn) {
       steps.push(el("li", {}, btn));
     });
     $("flow-steps").replaceChildren(...steps);
+    presentation?.flow(snapshot, current);
   }
 
   /** Keep the "few ... all" slider, its label and the node counts in step with what is drawn. */

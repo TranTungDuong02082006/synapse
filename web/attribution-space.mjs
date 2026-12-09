@@ -26,7 +26,7 @@ function disposeGroup(group) {
   group.clear();
 }
 
-function createNodeCard(node, color) {
+function createNodeCard(node, color, family) {
   const canvas = document.createElement("canvas");
   canvas.width = 768;
   canvas.height = 240;
@@ -54,20 +54,20 @@ function createNodeCard(node, color) {
     context.textAlign = "center";
     const caption = nodeCaption(node);
     let size = 58;
-    context.font = `500 ${size}px "Segoe UI", sans-serif`;
+    context.font = `500 ${size}px ${family}`;
     while (context.measureText(caption).width > 660 && size > 24) {
       size -= 2;
-      context.font = `500 ${size}px "Segoe UI", sans-serif`;
+      context.font = `500 ${size}px ${family}`;
     }
     context.fillStyle = new THREE.Color(color).getStyle();
     context.fillText(caption, 384, 106);
-    context.font = '36px "Segoe UI", sans-serif';
+    context.font = `400 36px ${family}`;
     context.fillStyle = "#a9bec9";
     context.fillText(node.subtitle ?? (node.kind === "feature" ? `Layer ${node.layer ?? "?"}` : node.kind === "logit" ? "Answer token"
       : node.kind === "embedding" ? "Input token" : "Unexplained signal"), 384, 174);
     if (step >= 0) {
       context.textAlign = "left";
-      context.font = '32px "Segoe UI", sans-serif';
+      context.font = `600 32px ${family}`;
       context.fillStyle = "#b6eff6";
       context.fillText(String(step + 1), 22, 45);
     }
@@ -87,6 +87,12 @@ export class AttributionSpace {
     this.onFlow = onFlow;
     this.describe = describe;
     this.abort = new AbortController();
+    this.cardFont = getComputedStyle(host).fontFamily;
+    document.fonts.addEventListener("loadingdone", () => {
+      if (!this.state) return;
+      for (const { card } of this.nodes) card.signature = null;
+      this.applyAppearance();
+    }, { signal: this.abort.signal });
     this.reduced = matchMedia("(prefers-reduced-motion: reduce)");
     this.motion = !this.reduced.matches;
     this.active = true;
@@ -134,6 +140,10 @@ export class AttributionSpace {
     this.composer = new EffectComposer(this.renderer);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
     this.bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), .5, .55, .85);
+    if (environment === "clean") {
+      this.bloom.strength = .32;
+      this.bloom.radius = .36;
+    }
     this.composer.addPass(this.bloom);
     this.composer.addPass(new OutputPass());
     const listen = (target, name, handler, options = {}) => target.addEventListener(name, handler, { ...options, signal: this.abort.signal });
@@ -441,8 +451,8 @@ export class AttributionSpace {
       halo.material.opacity = selected ? .6 : onFlow ? .2 : .04;
       halo.scale.setScalar(selected ? 1.45 : 1);
       const step = flow?.nodes.indexOf(node.id) ?? -1;
-      card.group.visible = mesh.visible;
-      connector.visible = mesh.visible;
+      card.group.visible = mesh.visible && (!this.routeLabelsOnly || (!onFlow && (selected || this.hovered === node.id)));
+      connector.visible = card.group.visible;
       const signature = `${step}/${selected}/${onFlow}`;
       if (card.signature !== signature) { card.paint(step, selected, onFlow); card.signature = signature; }
       card.group.children.forEach(face => { face.material.opacity = focused && !onFlow ? .48 : 1; });
@@ -572,7 +582,7 @@ export class AttributionSpace {
       const halo = new THREE.Mesh(ring, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: .2, side: THREE.DoubleSide, depthWrite: false }));
       halo.position.copy(mesh.position);
       this.graphGroup.add(mesh, halo);
-      const card = createNodeCard(node, color);
+      const card = createNodeCard(node, color, this.cardFont);
       card.group.scale.setScalar(this.cardSize);
       card.group.position.copy(mesh.position).add(new THREE.Vector3(0, -.75 - .6 * this.cardSize, 0));
       card.faces.forEach(face => { face.userData = { ...mesh.userData }; });

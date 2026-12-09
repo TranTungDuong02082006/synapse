@@ -1,6 +1,7 @@
 // Context debugger: reads /api/ctx/*, shows which turn misled the assistant and which fix worked.
 import { createGraphPanel } from "./ctx-panel.mjs";
 import { fixKit } from "./fix-kit.mjs";
+import { desktop } from "./debug-preview/desktop.mjs";
 const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => {
   const node = Object.assign(document.createElement(tag), props);
@@ -16,6 +17,10 @@ const METHODS = { synapse: "Synapse (model internals)", attention: "Attention", 
 
 const RULES = { n_after: "counting the turns between the correction and the question", n_before: "counting the turns before the correction", recap_before: "whether a recap repeated the old value", ack_mentions_old: "whether the first reply repeated the old value", correction_ack_mentions_new: "whether the reply to the correction named the new value" };
 let summary = null, current = null, firstCase, method = "synapse", graph;
+const preview = desktop
+  ? (await import("./debug-preview/workbench.mjs")).installWorkbench()
+  : null;
+let caseRequest = 0, listRequest = 0;
 
 async function api(path) {
   const response = await fetch(path);
@@ -49,10 +54,12 @@ const card = (big, text, caveat) => el("li", { className: caveat ? "caveat" : ""
 
 /* ---------- case list ---------- */
 async function loadCases() {
+  const request = ++listRequest;
   const q = new URLSearchParams({ limit: "120" });
   if ($("outcome").value) q.set("outcome", $("outcome").value);
   if ($("split").value) q.set("split", $("split").value);
   const rows = await api(`/api/ctx/cases?${q}`);
+  if (request !== listRequest) return;
   firstCase = rows[0]?.id;
   const list = $("cases");
   list.replaceChildren(...rows.map((c) => {
@@ -63,13 +70,19 @@ async function loadCases() {
     return el("li", {}, button);
   }));
   if (!rows.length) list.replaceChildren(el("li", { textContent: "No conversations match." }));
+  preview?.list(rows, current);
   return rows;
 }
 
 /* ---------- case view ---------- */
 async function openCase(id) {
+  const request = ++caseRequest;
   say("Loading…");
-  try { current = await api(`/api/ctx/cases/${encodeURIComponent(id)}`); } catch (e) { say(e.message, true); return; }
+  try {
+    const data = await api(`/api/ctx/cases/${encodeURIComponent(id)}`);
+    if (request !== caseRequest) return;
+    current = data;
+  } catch (e) { if (request === caseRequest) say(e.message, true); return; }
   say("");
   if (!$("tab-debugger").hidden) history.replaceState(null, "", `#debugger?case=${encodeURIComponent(id)}`);
   document.querySelectorAll("#cases button").forEach((b) => b.setAttribute("aria-current", String(b.dataset.id === id)));
@@ -122,6 +135,7 @@ function renderCase() {
     }) : [el("li", { textContent: "No other failing conversation looks like this one." })]));
     $("similar-fixes").replaceChildren(...c.similar_repairs.map((r) => el("li", {}, el("span", { textContent: r.label }), el("span", { className: "mark na", textContent: `${r.fixed}/${r.tried} fixed` }))));
   }
+  preview?.render(c, summary, showDetail);
 }
 
 function turnCard(t, v) {
@@ -208,12 +222,43 @@ function renderEvidence() {
   root.replaceChildren(...out);
   const nav = $("report-nav");
   const headings = [...root.querySelectorAll("h2")];
-  for (const heading of headings) {
+  let clicked, clickedAt, frame;
+  const links = headings.map((heading, index) => {
     const jump = el("button", { type: "button", textContent: heading.textContent });
+    heading.id = `study-section-${index + 1}`;
     heading.tabIndex = -1;
-    jump.addEventListener("click", () => heading.focus());
+    jump.setAttribute("aria-controls", heading.id);
+    jump.addEventListener("click", () => {
+      heading.focus({ preventScroll: true });
+      heading.scrollIntoView({ block: "start", behavior: "instant" });
+      // Short sections near the end can share the same maximum scroll offset.
+      clicked = index;
+      clickedAt = window.scrollY;
+      updateLocation();
+    });
     nav.append(jump);
+    return jump;
+  });
+  function updateLocation() {
+    frame = 0;
+    if ($("tab-evidence").hidden) { clicked = undefined; return; }
+    if (window.scrollY !== clickedAt) clicked = undefined;
+    const atEnd = window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 2;
+    const readingLine = Math.min(220, window.innerHeight * .3);
+    const current = clicked ?? (atEnd ? headings.length - 1 :
+      Math.max(0, headings.findLastIndex(h => h.getBoundingClientRect().top <= readingLine)));
+    links.forEach((link, i) => {
+      if (i === current) link.setAttribute("aria-current", "location");
+      else link.removeAttribute("aria-current");
+    });
   }
+  function scheduleLocation() {
+    if (!frame) frame = requestAnimationFrame(updateLocation);
+  }
+  window.addEventListener("scroll", scheduleLocation, { passive: true });
+  window.addEventListener("resize", scheduleLocation);
+  new ResizeObserver(scheduleLocation).observe(root);
+  scheduleLocation();
 }
 
 /* ---------- mechanism ---------- */
@@ -244,6 +289,7 @@ async function renderMechanism() {
 
 /* ---------- tabs and boot ---------- */
 function showTab(name) {
+  preview?.activate(name);
   for (const tab of ["debugger", "try", "evidence", "mechanism"]) $(`tab-${tab}`).hidden = tab !== name;
   document.querySelectorAll("[data-tab-link]").forEach((a) => (a.dataset.tabLink === name ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current")));
 }
@@ -258,6 +304,7 @@ async function route() {
 }
 
 function showDetail(transcript) {
+  preview?.closeRepairs();
   $("case-transcript").hidden = !transcript;
   $("case-verdict").hidden = transcript;
   $("show-transcript").setAttribute("aria-pressed", String(transcript));
@@ -280,13 +327,18 @@ async function boot() {
     flag(idx);
     if (how === "click" && idx != null) {
       showDetail(true);
-      document.querySelector(`#turns .turn[data-idx="${idx}"]`)?.scrollIntoView({ block: "nearest" });
+      const turn = document.querySelector(`#turns .turn[data-idx="${idx}"]`);
+      if (preview) {
+        if (!$("map-wrap").contains(document.activeElement) && $("case-transcript").offsetWidth)
+          turn?.focus({ preventScroll: true });
+        preview.centerTurn(turn);
+      } else turn?.scrollIntoView({ block: "nearest" });
     }
-  });
+  }, preview);
   const select = $("method");
   select.replaceChildren(...Object.entries(METHODS).map(([k, label]) => el("option", { value: k, textContent: label })));
   select.addEventListener("change", () => { method = select.value; if (current) renderCase(); });
-  for (const id of ["outcome", "split"]) $(id).addEventListener("change", loadCases);
+  for (const id of ["outcome", "split"]) $(id).addEventListener("change", () => loadCases().catch(e => say(e.message, true)));
   window.addEventListener("hashchange", route);
   showTab(location.hash.slice(1).split("?")[0] === "try" ? "try" : "debugger");
   try {

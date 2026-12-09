@@ -73,7 +73,12 @@
 .report-layout, .atlas-report { padding: clamp(22px,3vw,52px); }
 #report-nav { align-self: start; position: sticky; top: 20px; display: grid; gap: 4px; }
 #report-nav h2 { font-size: 22px; margin: 0 0 12px; }
-#report-nav button { text-align: left; color: var(--ink); background: transparent; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; padding: 5px 0; }
+#report-nav button { text-align: left; color: var(--ink); background: transparent; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; padding: 5px 12px; }
+#report-nav button:hover { background:var(--surface); }
+#report-nav button[aria-current="location"] {
+  color:var(--accent); background:var(--sheet-selected); box-shadow:inset 3px 0 var(--accent);
+}
+#evidence > h2 { scroll-margin-top:20px; }
 #evidence, #mechanism { min-width: 0; }
 #evidence > h2, #mechanism > h2 { font: 400 clamp(32px,3.5vw,54px)/1.1 var(--display); margin: 40px 0 18px; letter-spacing: -.03em; }
 #evidence > h2:first-child, #mechanism > h2:first-child { margin-top: 0; }

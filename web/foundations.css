@@ -24,3 +24,39 @@
   color: var(--ink);
   background: var(--paper);
 }
+
+/* Keep native form values, type-ahead and keyboard selection. */
+body select:not([multiple]):not([size]) {
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background-color: var(--surface);
+  color: var(--ink);
+  padding-inline: 12px;
+}
+body select:enabled:hover { border-color: var(--muted, var(--ink-secondary)); }
+body select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+body select option { background-color: var(--surface); color: var(--ink); }
+@supports (appearance: base-select) {
+  body select:not([multiple]):not([size]), ::picker(select) { appearance: base-select; }
+  body select:not([multiple]):not([size]) {
+    display: inline-flex; align-items: center; justify-content: space-between; gap: 12px;
+  }
+  select::picker-icon {
+    content: ""; width: 6px; height: 6px; flex: none; margin: -3px 2px 0 0;
+    border: solid currentColor; border-width: 0 1.5px 1.5px 0; rotate: 45deg;
+  }
+  select:open::picker-icon { rotate: 225deg; margin-top: 3px; }
+  ::picker(select) {
+    padding: 4px; margin-block: 5px; max-height: min(320px, 45dvh);
+    border: 1px solid var(--line); border-radius: 7px; background: var(--surface);
+    color: var(--ink); box-shadow: 0 8px 22px #0005; overflow-y: auto;
+    font: inherit;
+  }
+  select option {
+    display: flex; align-items: center; gap: 10px; padding: 7px 10px;
+    min-height: 34px; border-radius: 4px; line-height: 1.35; cursor: pointer;
+  }
+  select option:checked { color: var(--accent); background: var(--sheet-selected); }
+  select option:is(:hover,:focus-visible) { background: var(--raised, var(--surface-hover)); outline: 1px solid var(--line); outline-offset: -1px; }
+  select option::checkmark { order: 1; margin-inline-start: auto; color: var(--accent); }
+}
