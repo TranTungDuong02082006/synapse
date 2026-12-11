@@ -193,6 +193,25 @@ body:is(.wb-preview,.chat-desk) { height:100dvh; overflow:hidden; display:flex; 
 .chat-desk .desk-graph:is(.desk-focus,:fullscreen) { overflow:auto; }
 .chat-desk .desk-graph:is(.desk-focus,:fullscreen) .stage-3d { min-height:160px; }
 .chat-desk .try-analysis .map-key { gap:4px 12px; }
+@media (width < 906px) {
+  body:is(.wb-preview,.chat-desk) { height:auto; min-height:100dvh; overflow:visible; }
+  :is(.wb-preview,.chat-desk) .studio-header { height:auto; padding:10px 16px; flex-wrap:wrap; gap:8px 12px; }
+  :is(.wb-preview,.chat-desk) .studio-header nav { flex-wrap:wrap; gap:4px 12px; margin:0; }
+  .wb-preview .desk-study-trigger { border:0; margin:0; padding:5px 0; }
+  :is(.wb-preview,.chat-desk) .debug { overflow:visible; }
+  :is(.wb-preview,.chat-desk) .desk-divider { display:none; }
+  .wb-preview .workbench,.chat-desk #tab-try .try-layout.analysis-open { grid-template-columns:minmax(0,1fr); }
+  .wb-preview .workbench .inspector { min-width:0; }
+  .wb-preview .inspector > :is(.verdict,#case-transcript,.wb-repairs) { overflow:visible; }
+  .wb-preview .desk-graph:not(.desk-focus,:fullscreen) .stage-3d { flex:none; height:clamp(300px,55dvh,500px); }
+  .wb-preview .desk-graph > .map-bar { flex-wrap:wrap; }
+  .chat-desk .try-heading { padding:10px 16px; flex-wrap:wrap; gap:8px 12px; }
+  .chat-desk :is(.chat-file-actions,.chat-import-actions) { flex-wrap:wrap; }
+  .chat-desk .try-chat,.chat-desk .try-analysis { padding-inline:16px; }
+  .chat-desk .try-thread { overflow:visible; }
+  .chat-desk .try-thread .try-actions button { opacity:1; }
+  .chat-desk .try-analysis { border-top:1px solid var(--line); }
+}
 @media(max-height:760px) {
   .wb-preview .desk-graph .flow { column-gap:9px; padding-inline:12px; }
   .wb-preview .flow-steps .step { padding-inline:7px; }

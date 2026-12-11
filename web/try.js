@@ -3,7 +3,7 @@ import { createGraphPanel } from "./ctx-panel.mjs";
 import { desktop } from "./debug-preview/desktop.mjs";
 import { installChat } from "./debug-preview/chat.mjs";
 import { parseTranscript } from "./transcript.mjs";
-import { contextFor, forkThread, graphCase, MAX_PROMPTS, signalChanges, transcriptThread } from "./try-model.mjs";
+import { comparisonPair, contextFor, forkThread, graphCase, MAX_PROMPTS, signalChanges, transcriptThread } from "./try-model.mjs";
 
 const $ = (id) => document.getElementById(`try-${id}`);
 const API = "/api/v1/analysis";
@@ -196,9 +196,8 @@ function defaultToken(tokens) {
 }
 
 function visibleTrace() {
-  const stored = traces[active];
-  if (!chatUI || comparison || stored?.replyId === selected[active]?.id) return stored;
-  return null;
+  const stored = comparison ? (active === "original" ? comparison.before : comparison.after) : traces[active];
+  return stored && stored.replyId === selected[active]?.id ? stored : null;
 }
 
 function displayGraph() {
@@ -212,19 +211,21 @@ function displayGraph() {
       ? "The map groups retained model signals by conversation turn."
       : "No conversation-turn signal survived pruning for this token."}`
     : "Select an assistant reply and trace a token to see which turns contributed.";
-  const text = !chatUI || result ? explanations[active] : "";
+  const text = result ? (comparison?.explanations ?? explanations)[active] : "";
   $("explanation").textContent = text ?? "";
   $("explanation").hidden = !text;
 }
 
 function drawTraceTools() {
   const picked = selected[active];
+  const pair = comparisonPair(original, variant, picked?.id);
   chatUI?.update({entries:thread(), picked, comparable:Boolean(variant), active});
   $("token-control").hidden = !picked;
   $("trace").hidden = !picked;
   $("trace").textContent = active === "variant" ? "Trace variant token" : "Trace token";
   $("explain").hidden = !visibleTrace();
-  $("compare").hidden = !(original.at(-1)?.reply && variant?.at(-1)?.reply);
+  $("compare").hidden = !pair;
+  $("compare").textContent = pair?.matched ? "Compare graphs" : "Compare latest replies";
   for (const name of ["token", "trace", "compare", "explain"]) $(name).disabled = busy || stopping || !live;
   if (picked) {
     $("token").replaceChildren(...picked.tokens.map((token, index) => el("option", {
@@ -305,11 +306,9 @@ async function selectReply(index) {
   await during(async (run) => {
     const entry = await ensureReply(thread(), index, run);
     selected[active] = { id: entry.id, index: defaultToken(entry.tokens), tokens: entry.tokens };
-    if (chatUI) {
-      if (entry.id !== thread().at(-1)?.id) comparison = null;
-      chatUI.setOpen(true);
-      displayGraph();
-    }
+    if (comparison && comparison.pair[active] !== index) comparison = null;
+    chatUI?.setOpen(true);
+    displayGraph();
     say("Select the reply token to trace.");
   });
   if (selected[active]?.id === thread()[index]?.id) chatUI?.anchor(index);
@@ -327,6 +326,14 @@ async function measure(target, position, index, run, referenceId) {
     id = (await ensureReply(target, position, run)).analysisId;
     trace = await traceToken();
   }
+  // The worker keeps only the latest trace for each analysis session.
+  for (const version of ["original", "variant"]) {
+    if (traces[version]?.id === id) {
+      traces[version] = null;
+      explanations[version] = "";
+    }
+  }
+  if (comparison?.before.id === id || comparison?.after.id === id) comparison = null;
   if (!trace.influence_turns) throw new Error("This worker did not return a turn influence map.");
   return { id, trace, graph: graphCase(trace, target), replyId: entry.id };
 }
@@ -378,21 +385,25 @@ function percent(value) {
 }
 
 async function compareGraphs(run) {
-  const last = original.at(-1);
-  const entry = await ensureReply(original, original.length - 1, run);
-  const index = selected.original?.id === last.id ? selected.original.index : defaultToken(entry.tokens);
+  const pair = comparisonPair(original, variant, selected[active]?.id);
+  if (!pair) return;
+  const entry = await ensureReply(original, pair.original, run);
+  const variantEntry = variant[pair.variant];
+  const index = selected.original?.id === entry.id ? selected.original.index : defaultToken(entry.tokens);
   say("Tracing the original reply…");
-  const before = await measure(original, original.length - 1, index, run);
-  traces.original = before;
-  explanations.original = "";
-  say("Tracing the same target in the variant…");
-  const after = await measure(variant, variant.length - 1, index, run, before.id);
+  const before = await measure(original, pair.original, index, run);
+  let after = before;
+  if (entry !== variantEntry) {
+    say("Tracing the same target in the variant…");
+    after = await measure(variant, pair.variant, index, run, before.id);
+  }
   if (before.trace.target !== after.trace.target) throw new Error("The reply token changed at the prompt boundary. Choose a different token to compare.");
-  traces.variant = after;
-  explanations.variant = "";
-  comparison = { before, after, index };
+  selected.original = { id: entry.id, index, tokens: entry.tokens };
+  if (selected.variant?.id !== variantEntry.id) {
+    selected.variant = { id: variantEntry.id, index: defaultToken(variantEntry.tokens), tokens: variantEntry.tokens };
+  }
+  comparison = { before, after, index, pair, explanations: {} };
   displayGraph();
-  drawComparison();
 }
 
 const signalScore = (value) => value === undefined ? "—" : value.toPrecision(3);
@@ -401,8 +412,11 @@ function drawComparison() {
   const box = $("comparison");
   box.hidden = !comparison;
   if (!comparison) return;
-  const { before, after, index } = comparison;
-  const replies = [original.at(-1).reply, variant.at(-1).reply];
+  const { before, after, index, pair } = comparison;
+  const replies = [
+    ["Original", pair.original, original],
+    ["Variant", pair.variant, variant],
+  ];
   const graphButtons = el("div", { className: "try-actions" }, ...["original", "variant"].map((version) => {
     const control = button(`Show ${version} graph`, () => switchVersion(version));
     control.setAttribute("aria-pressed", String(active === version));
@@ -416,8 +430,9 @@ function drawComparison() {
     changes.length ? list : el("p", { textContent: "No retained signal weights changed for this target." })];
   box.replaceChildren(
     el("h3", { textContent: "Original and variant" }),
-    el("div", { className: "try-replies" }, ...replies.map((reply, i) => el("div", {},
-      el("strong", { textContent: i ? "Variant reply" : "Original reply" }), el("p", { textContent: reply })))),
+    el("div", { className: "try-replies" }, ...replies.map(([label, position, entries]) => el("div", {},
+      el("strong", { textContent: `${label} reply ${position + 1}` }),
+      el("p", { textContent: entries[position].reply })))),
     el("p", { textContent: `Same target in both graphs · token ${index + 1} ${JSON.stringify(before.trace.target)} · probability ${percent(before.trace.target_probability)} → ${percent(after.trace.target_probability)}` }),
     el("p", { className: "note", textContent: "Both traces use the original reply prefix up to the selected token. The variant reply above was generated separately." }),
     ...(chatUI ? [el("details", {className:"chat-comparison-details"}, el("summary", {textContent:"Graph selection and signal changes"}), ...extra)] : extra),
@@ -501,7 +516,7 @@ $("discard").addEventListener("click", () => {
 });
 $("keep").addEventListener("click", () => {
   original = variant;
-  traces.original = comparison ? null : traces.variant;
+  traces.original = traces.variant;
   selected.original = selected.variant;
   variant = traces.variant = selected.variant = comparison = null;
   explanations = {};
@@ -541,12 +556,17 @@ $("trace").addEventListener("click", () => void during(async (run, signal) => {
   drawComparison();
   say();
 }));
-$("compare").addEventListener("click", () => void during(async (run) => {
-  await compareGraphs(run);
+$("compare").addEventListener("click", () => void during(async (run, signal) => {
+  try {
+    await compareGraphs(run);
+  } catch (error) {
+    if (!signal.aborted) displayGraph();
+    throw error;
+  }
   say();
 }));
 $("explain").addEventListener("click", () => void during(async (run) => {
-  const result = traces[active];
+  const result = visibleTrace();
   const id = `turn-${focusedTurn}`;
   const targetEdges = result.trace.circuit?.edges
     .filter((edge) => edge.target_id === result.trace.circuit.target_id).slice(0, 5).map(({ id: edgeId }) => edgeId);
@@ -554,7 +574,8 @@ $("explain").addEventListener("click", () => void during(async (run) => {
     ? { evidence_id: id } : targetEdges?.length ? { edge_ids: targetEdges } : {};
   say("Gemma is reading the trace…");
   const response = await run(`/${result.id}/explain`, selection);
-  explanations[active] = response.text;
+  const notes = comparison?.explanations ?? explanations;
+  notes[active] = response.text;
   $("explanation").hidden = false;
   $("explanation").textContent = response.text;
   say();

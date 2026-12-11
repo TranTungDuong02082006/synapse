@@ -46,14 +46,6 @@ function dialog(label, content) {
 }
 
 export function installWorkbench() {
-  const css = make("link");
-  css.rel = "stylesheet";
-  css.href = "/debug-preview/workbench.css";
-  document.head.append(css);
-  const shellCSS = make("link");
-  shellCSS.rel = "stylesheet";
-  shellCSS.href = "/debug-preview/desktop.css";
-  document.head.append(shellCSS);
   const tab = $("tab-debugger");
   const heading = tab.querySelector(".workspace-heading");
   const library = tab.querySelector(".case-list");
@@ -353,10 +345,8 @@ export function installWorkbench() {
   return { list, render, scene, flow, previewPath, closeRepairs, centerTurn, activate(name) {
     const active = name === "debugger";
     document.body.classList.toggle("wb-preview", active);
-    document.body.classList.toggle("chat-desk", name === "try");
     studyButton.hidden = !active;
     choose.hidden = !active;
-    css.disabled = !active;
     if (!active) { picker.close(); study.close(); controls.open = false; }
   } };
 }
@@ -364,6 +354,10 @@ export function installWorkbench() {
 function centerTurn(item) {
   if (!item) return;
   const transcript = $("case-transcript");
+  if (transcript.scrollHeight <= transcript.clientHeight) {
+    item.scrollIntoView({ block: "center" });
+    return;
+  }
   transcript.scrollTop += item.getBoundingClientRect().top - transcript.getBoundingClientRect().top
     - (transcript.clientHeight - item.offsetHeight) / 2;
 }

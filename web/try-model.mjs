@@ -15,6 +15,19 @@ export function forkThread(thread, edit, prompt) {
   return [...before, replacement, ...after.map(({ id, prompt }) => ({ id, prompt }))];
 }
 
+export function comparisonPair(original, variant, selectedId) {
+  if (!variant) return null;
+  const matchingReply = (thread) => thread.findIndex(({ id, reply }) => id === selectedId && reply);
+  const originalIndex = matchingReply(original), variantIndex = matchingReply(variant);
+  if (originalIndex >= 0 && variantIndex >= 0) {
+    return { original: originalIndex, variant: variantIndex, matched: true };
+  }
+  const latestReply = (thread) => thread.findLastIndex(({ reply }) => reply);
+  const latestOriginal = latestReply(original), latestVariant = latestReply(variant);
+  if (latestOriginal < 0 || latestVariant < 0) return null;
+  return { original: latestOriginal, variant: latestVariant, matched: false };
+}
+
 export function graphCase(trace, thread) {
   return {
     reply: trace.target.trim() || JSON.stringify(trace.target),

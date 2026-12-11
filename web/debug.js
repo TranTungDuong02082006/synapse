@@ -17,9 +17,13 @@ const METHODS = { synapse: "Synapse (model internals)", attention: "Attention", 
 
 const RULES = { n_after: "counting the turns between the correction and the question", n_before: "counting the turns before the correction", recap_before: "whether a recap repeated the old value", ack_mentions_old: "whether the first reply repeated the old value", correction_ack_mentions_new: "whether the reply to the correction named the new value" };
 let summary = null, current = null, firstCase, method = "synapse", graph;
-const preview = desktop
-  ? (await import("./debug-preview/workbench.mjs")).installWorkbench()
+const workbench = desktop
+  ? await import("./debug-preview/workbench.mjs").catch((error) => {
+    console.warn("Desktop Debugger enhancement unavailable.", error);
+    return null;
+  })
   : null;
+const preview = workbench?.installWorkbench();
 let caseRequest = 0, listRequest = 0;
 
 async function api(path) {
@@ -289,6 +293,7 @@ async function renderMechanism() {
 
 /* ---------- tabs and boot ---------- */
 function showTab(name) {
+  document.body.classList.toggle("chat-desk", desktop && name === "try");
   preview?.activate(name);
   for (const tab of ["debugger", "try", "evidence", "mechanism"]) $(`tab-${tab}`).hidden = tab !== name;
   document.querySelectorAll("[data-tab-link]").forEach((a) => (a.dataset.tabLink === name ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current")));

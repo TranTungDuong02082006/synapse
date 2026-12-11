@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { contextFor, forkThread, graphCase, signalChanges, transcriptThread } from "../try-model.mjs";
+import { comparisonPair, contextFor, forkThread, graphCase, signalChanges, transcriptThread } from "../try-model.mjs";
 import { caseGraph } from "../ctx-scene.mjs";
 import { parseTranscript } from "../transcript.mjs";
 
@@ -39,6 +39,19 @@ test("graph changes follow the same prompt identity when a new turn shifts its i
     [9, undefined, .3], [7, .1, undefined],
   ]);
   assert.equal(caseGraph(after).graph.edges.length, 4);
+});
+
+test("comparison pairs the selected reply by prompt identity after an insertion", () => {
+  const variant = [{ id: 4, reply: "Inserted" }, ...thread];
+  assert.deepEqual(comparisonPair(thread, variant, 1), { original: 0, variant: 1, matched: true });
+  assert.deepEqual(comparisonPair(thread, variant, 2), { original: 1, variant: 2, matched: true });
+});
+
+test("comparison uses the latest completed replies when the selection has no counterpart", () => {
+  const variant = [...thread, { id: 4, reply: "Appended" }, { id: 5, prompt: "Draft" }];
+  assert.deepEqual(comparisonPair(thread, variant, 4), { original: 2, variant: 3, matched: false });
+  assert.equal(comparisonPair(thread, undefined, 1), null);
+  assert.equal(comparisonPair(thread, [{ id: 1, prompt: "Draft" }], 1), null);
 });
 
 test("imports a complete reply or a draft ending with a user turn and rejects invalid roles", () => {
