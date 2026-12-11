@@ -277,8 +277,9 @@ def build_recipe(schema, engine, profile, max_hops=None):
     return recipe
 
 
-def build_staging(bundle_dir, releases_dir, *, profile='measured', max_hops=None, checkpoint=lambda phase: None):
-    """Return a fresh, verified private staging directory. The builder never promotes it."""
+def build_staging(bundle_dir, releases_dir, *, profile='measured', max_hops=None, checkpoint=lambda phase: None,
+                  reuse_db2=False):
+    """Return a verified private staging directory. The builder never promotes it."""
     engine = version('relate-db')
     if engine != '1.2.0':
         raise RuntimeError(f'DB-1 requires relate-db==1.2.0, found {engine}')
@@ -288,9 +289,26 @@ def build_staging(bundle_dir, releases_dir, *, profile='measured', max_hops=None
     if max_hops is not None:
         schema += path_publication.DDL.encode()
     recipe = build_recipe(schema, engine, profile, max_hops)
+    recipe_sha256 = digest(canonical(recipe).encode())
     bundle_dir = Path(bundle_dir)
     bundle = contract.validate_bundle(bundle_dir / 'dataset-v1.json', bundle_dir / 'SHA256SUMS', profile=profile)
     checkpoint('after_validation')
+    manifest_sha256 = digest(bundle.manifest_bytes)
+    if reuse_db2 and max_hops is not None:
+        for cached in sorted(Path(releases_dir).glob('.staging/db1-*/manifest.json'), reverse=True):
+            try:
+                meta = json.loads(cached.read_text(encoding='utf-8'))
+                if not isinstance(meta, dict):
+                    continue
+                if (meta.get('status'), meta.get('recipe_sha256'), meta.get('checksum_manifest_sha256')) != (
+                    'verified_staging', recipe_sha256, manifest_sha256
+                ):
+                    continue
+                with read_store.open_read_store(cached.parent / 'atlas.rl') as db:
+                    if db.dataset_id() == bundle.dataset.dataset_id:
+                        return cached.parent
+            except (OSError, ValueError, RuntimeError):
+                continue
     with private_stage(releases_dir, bundle) as stage:
         save_sources(stage, bundle)
         graph = project(bundle)
@@ -310,8 +328,8 @@ def build_staging(bundle_dir, releases_dir, *, profile='measured', max_hops=None
         checkpoint('after_verification')
         manifest = dict(status='verified_staging', build_id=stage.name, dataset_id=bundle.dataset.dataset_id,
                         dataset_sha256=bundle.dataset_sha256, file_hashes=dict(bundle.file_hashes),
-                        checksum_manifest_sha256=digest(bundle.manifest_bytes), recipe=recipe,
-                        recipe_sha256=digest(canonical(recipe).encode()), counts=counts,
+                        checksum_manifest_sha256=manifest_sha256, recipe=recipe,
+                        recipe_sha256=recipe_sha256, counts=counts,
                         fingerprint=fingerprint, trace_node_lookup_profile=lookup)
         (stage / 'manifest.json').write_text(json.dumps(manifest, sort_keys=True, indent=2) + '\n',
                                              encoding='utf-8')

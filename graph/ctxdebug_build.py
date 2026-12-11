@@ -40,9 +40,8 @@ def convs_from_bundle(bundle: dict) -> list[dict]:
     return convs
 
 
-def main():
-    artifact, path = Path(sys.argv[1]), Path(sys.argv[2])
-    stamp = verify(artifact)
+def build(artifact: Path, path: Path, stamp: str | None = None):
+    stamp = stamp or verify(artifact)
     if path.is_file():
         try:
             if query(path, "MATCH (s:Study) RETURN s.bundle") == [[stamp]]:
@@ -56,6 +55,10 @@ def main():
     study = {"id": bundle["study"]["id"], "model": bundle["study"]["model"], "bundle": stamp}
     ingest(study, convs_from_bundle(bundle), path)
     print("built", path, "from", artifact)
+
+
+def main():
+    build(Path(sys.argv[1]), Path(sys.argv[2]))
 
 
 if __name__ == "__main__":

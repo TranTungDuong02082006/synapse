@@ -187,13 +187,14 @@ class CheckedAttributionModel:
 
 
 class LiveWorker:
-    def __init__(self, checkpoint, transcoder):
+    def __init__(self, checkpoint, transcoder, *, local_trace=False):
         import torch
         from transformers import AutoModelForCausalLM, AutoTokenizer
 
         self.torch = torch
         self.checkpoint = checkpoint
         self.transcoder = transcoder
+        self.local_trace = local_trace
         self.device = worker_device()
         self.dtype = getattr(torch, os.environ.get("SYNAPSE_LIVE_DTYPE", "float32"))
         self.tokenizer = AutoTokenizer.from_pretrained(checkpoint, local_files_only=True)
@@ -201,6 +202,46 @@ class LiveWorker:
             checkpoint, local_files_only=True, dtype=self.dtype, attn_implementation="eager"
         ).to(self.device).eval()
         self.replacement = None
+        self.trace_device = self.device
+
+    def runtime_status(self):
+        return {"live": True, "device": str(self.device), "dtype": str(self.dtype).removeprefix("torch."),
+                "trace": "ready" if self.replacement is not None else "loads_on_first_use",
+                "trace_device": str(self.trace_device)}
+
+    def load_replacement(self):
+        from circuit_tracer import ReplacementModel
+
+        return ReplacementModel.from_pretrained(
+            self.checkpoint, self.transcoder, backend="nnsight", dtype=self.dtype, device=self.trace_device,
+            lazy_encoder=self.local_trace, lazy_decoder=self.local_trace,
+        )
+
+    def attribute_reply(self, prefix, target, check_cancelled):
+        from circuit_tracer import attribute
+
+        try:
+            return self.run_attribution(attribute, prefix, target, check_cancelled)
+        except RuntimeError as error:
+            exhausted = isinstance(error, self.torch.OutOfMemoryError) or "out of memory" in str(error).lower()
+            if not (self.local_trace and self.trace_device.type != "cpu" and exhausted):
+                raise
+        # Leave the OOM traceback before freeing the partial CUDA/MPS allocation.
+        self.replacement = None
+        if self.trace_device.type == "cuda":
+            self.torch.cuda.empty_cache()
+        elif self.trace_device.type == "mps":
+            self.torch.mps.empty_cache()
+        self.trace_device = self.torch.device("cpu")
+        return self.run_attribution(attribute, prefix, target, check_cancelled)
+
+    def run_attribution(self, attribute, prefix, target, check_cancelled):
+        if self.replacement is None:
+            self.replacement = self.load_replacement()
+        check_cancelled()
+        model = CheckedAttributionModel(self.replacement, check_cancelled)
+        return attribute(prefix, model, attribution_targets=self.torch.tensor([target], device=self.trace_device),
+                         batch_size=8, max_feature_nodes=256)
 
     def decode(self, token):
         return self.tokenizer.decode([token], clean_up_tokenization_spaces=False)
@@ -281,8 +322,6 @@ class LiveWorker:
             raise ValueError(f"Graph tracing accepts up to {MAX_TRACE_TOKENS} input tokens. This trace needs "
                              f"{prefix_length}. Select an earlier token or trace a reply with less chat history.")
 
-        from circuit_tracer import ReplacementModel, attribute
-
         if check_cancelled is None:
             def check_cancelled():
                 pass
@@ -297,15 +336,7 @@ class LiveWorker:
         if not 0 <= probability <= 1:
             raise RuntimeError("The original model returned a non-finite target score.")
         check_cancelled()
-        if self.replacement is None:
-            self.replacement = ReplacementModel.from_pretrained(
-                self.checkpoint, self.transcoder, backend="nnsight", dtype=self.dtype,
-                device=self.device, lazy_encoder=False, lazy_decoder=False,
-            )
-        check_cancelled()
-        model = CheckedAttributionModel(self.replacement, check_cancelled)
-        traced = attribute(prefix, model, attribution_targets=torch.tensor([target], device=self.device),
-                           batch_size=8, max_feature_nodes=256)
+        traced = self.attribute_reply(prefix, target, check_cancelled)
         check_cancelled()
         namespace = hashlib.sha256(f"{self.checkpoint}:{self.transcoder}".encode()).hexdigest()[:16]
         nodes, edges, output, eta = export_graph(traced, prefix, target, namespace, 0.8, 0.98)
@@ -328,6 +359,7 @@ class LiveWorker:
             return f"{'Answer' if node.kind == 'logit' else 'Input'} token {self.decode(node.token_id)!r}"
 
         return {"target": answer_text, "target_index": index, "target_probability": probability,
+                "trace_device": str(self.trace_device),
                 "eta": eta, "paths": paths, "evidence": evidence,
                 "influence_turns": turn_influence(nodes, edges, output, turns),
                 "circuit": select_circuit(nodes, edges, output, turns, circuit_label, describe=describe),

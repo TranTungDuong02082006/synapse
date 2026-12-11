@@ -20,6 +20,23 @@ Built for the **Relate by Neo4j Hackathon** (Nov 11 – Dec 11, 2026).
 
 An open model is used as a **diagnostic proxy**. You replay the failing conversation through it, and the diagnosis tells you which turn the open model relied on. It does not look inside a closed API model. Whether findings carry over to your production model is something to test, not assume.
 
+## Run locally
+
+From a checkout on Linux or macOS with Bash and curl, run:
+
+```sh
+./run.sh
+```
+
+Open the printed URL to chat with Gemma in **Try yours**. The launcher prepares uv, Python, Relate v1.2.0, and the locked dependencies, builds the bundled graph stores, and downloads the pinned Gemma checkpoint (about 2 GB). It prefers a working CUDA or Apple Metal device and uses CPU if acceleration is unavailable. CUDA requires a compatible NVIDIA driver. Linux CPU mode installs CPU-only PyTorch.
+
+- `./run.sh --device cpu` forces CPU. Use `--device cuda` or `--device mps` to require that accelerator.
+- `./run.sh --study` opens the recorded debugger without the model runtime or weights.
+- `./run.sh --port 8001` selects a different localhost port.
+- `./run.sh --offline` uses previously downloaded files. Models and downloaded tools are cached in `${XDG_CACHE_HOME:-$HOME/.cache}/synapse` by default. Set `SYNAPSE_CACHE_DIR` to choose another location.
+
+The first **Trace token** action fetches the pinned Gemma Scope 2 weights (about 4 GB). For a Linux installation with tracing, allow roughly 8 GB of disk space in CPU mode or 12 GB in CUDA mode, plus room for temporary downloads. Trace a short reply first. If attribution exceeds GPU memory, the launcher worker retries on CPU while chat stays on its original device. Chat, generation, and attribution run locally without an API key.
+
 ## Run the judge demo
 
 Install [uv](https://docs.astral.sh/uv/) and [Relate CLI v1.2.0](https://github.com/relatedb/relate/releases/tag/v1.2.0), and make sure `uv`, `relate`, and `make` are on your PATH. The study demo reads recorded results, so it runs without a GPU, model weights, or an API key.
@@ -152,7 +169,7 @@ make demo-chat LIVE_DEVICE=mps  # Apple Silicon
 # make demo-chat               # CUDA
 ```
 
-Stop `make demo` before starting `make demo-chat` on the same port, then open [Try yours](http://127.0.0.1:8000/debug.html#try). The worker runs locally and loads the Gemma Scope 2 transcoder on the first trace. Internet access is needed to download uncached weights. Use `LIVE_DEVICE=cpu` for a local smoke test. Set `MODEL_DIR`, `LIVE_TRANSCODER`, or `LIVE_DTYPE` to override the defaults. `make demo-live` exposes the forward-pass-only replay API at `/api/ctx/replay`. The recorded study remains available with `make demo` when the live worker or WebGL is unavailable. Select **Flat** to explore the graph in 2D.
+These are the manual setup commands. Stop any server on the same port before starting `make demo-chat`, then open [Try yours](http://127.0.0.1:8000/debug.html#try). Use `LIVE_DEVICE=cpu` for a local smoke test. Set `MODEL_DIR`, `LIVE_TRANSCODER`, or `LIVE_DTYPE` to override the defaults. `make demo-live` exposes the forward-pass-only replay API at `/api/ctx/replay`. The recorded study remains available with `make demo` when the live worker or WebGL is unavailable. Select **Flat** to explore the graph in 2D.
 
 A container image is provided (`Dockerfile`): `docker build -t synapse . && docker run -p 8000:8000 synapse`. It builds both Relate stores at image build time.
 

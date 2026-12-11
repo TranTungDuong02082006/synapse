@@ -639,7 +639,13 @@ drawTraceTools();
 request("/capabilities").then((state) => {
   live = state.live;
   chatUI?.worker(live);
-  $("worker").textContent = live ? "Gemma worker configured" : state.reason ?? "Gemma is offline. Start the server with make demo-chat.";
+  if (live) {
+    const device = state.device ? ` on ${state.device.toUpperCase()} (${state.dtype})` : "";
+    const trace = state.trace === "loads_on_first_use" ? " Trace weights load on first use." : "";
+    $("worker").textContent = `Gemma ready${device}.${trace}`;
+  } else {
+    $("worker").textContent = state.reason ?? "Gemma is offline. Start the server with ./run.sh.";
+  }
   drawChat();
   drawTraceTools();
 }).catch(() => { $("worker").textContent = "The model service could not be reached."; chatUI?.worker(false); });
