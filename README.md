@@ -1,4 +1,16 @@
+<p align="center">
+  <img src="docs/media/synapse-logo.gif" width="672" alt="Synapse logo with an animated wireframe tesseract">
+</p>
+
 # Synapse — a context debugger for LLM apps
+
+<p align="center">
+  <a href="https://github.com/TranTungDuong02082006/synapse/stargazers"><img src="https://img.shields.io/github/stars/TranTungDuong02082006/synapse?style=flat&amp;logo=github" alt="GitHub stars"></a>
+  <a href="https://github.com/TranTungDuong02082006/synapse/releases/tag/hackathon-2026"><img src="https://img.shields.io/badge/release-hackathon--2026-8250df" alt="Hackathon 2026 release"></a>
+  <a href="#run-the-judge-demo"><img src="https://img.shields.io/badge/demo-judge%20quickstart-238636" alt="Run the judge demo"></a>
+  <a href="#how-synapse-uses-relate"><img src="https://img.shields.io/badge/graph-Relate%20v1.2.0-007b80" alt="How Synapse uses Relate v1.2.0"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-0969da" alt="Apache 2.0 license"></a>
+</p>
 
 > **When your assistant keeps using the old value after the user corrected it, which turn is to blame?**
 
@@ -24,7 +36,9 @@ make demo
 3. Open **Repairs** to see what worked in this case and follow **Similar failures** to cases that share internal features. In this example, asking Gemma to use the most recent information worked.
 4. Open **Study evidence** for the measured results and **Mechanism atlas** for features that recur across conversation families. For a new conversation, follow the [live setup](#try-your-own-conversation) below.
 
-![Synapse Debugger showing the shipping conversation, its 3D attribution graph, the removal test, and a tested repair](docs/media/synapse-debugger.jpg)
+![Synapse demo opening the recorded shipping example and exploring the debugger](docs/media/synapse-demo.gif)
+
+[View the still screenshot of the shipping case](docs/media/synapse-debugger.jpg).
 
 Run the verification suite in a second terminal while the demo is up:
 
