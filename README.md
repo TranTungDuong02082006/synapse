@@ -8,6 +8,52 @@ Built for the **Relate by Neo4j Hackathon** (Nov 11 – Dec 11, 2026).
 
 An open model is used as a **diagnostic proxy**. You replay the failing conversation through it, and the diagnosis tells you which turn the open model relied on. It does not look inside a closed API model. Whether findings carry over to your production model is something to test, not assume.
 
+## Run the judge demo
+
+Install [uv](https://docs.astral.sh/uv/) and [Relate CLI v1.2.0](https://github.com/relatedb/relate/releases/tag/v1.2.0), and make sure `uv`, `relate`, and `make` are on your PATH. The study demo reads recorded results, so it runs without a GPU, model weights, or an API key.
+
+```sh
+git clone https://github.com/TranTungDuong02082006/synapse.git
+cd synapse
+git checkout hackathon-2026
+make demo
+```
+
+1. Open the [shipping example](http://127.0.0.1:8000/debug.html#debugger?case=shipping_service-014). The user corrected Standard to Ground, and Gemma still answered Standard.
+2. In **Diagnosis**, follow the highlighted path from a conversation turn through internal features to the reply. Compare the attribution with the recorded result of removing a turn.
+3. Open **Repairs** to see what worked in this case and follow **Similar failures** to cases that share internal features. In this example, asking Gemma to use the most recent information worked.
+4. Open **Study evidence** for the measured results and **Mechanism atlas** for features that recur across conversation families. For a new conversation, follow the [live setup](#try-your-own-conversation) below.
+
+![Synapse Debugger showing the shipping conversation, its 3D attribution graph, the removal test, and a tested repair](docs/media/synapse-debugger.jpg)
+
+Run the verification suite in a second terminal while the demo is up:
+
+```sh
+make verify
+```
+
+## How Synapse uses Relate
+
+Synapse stores the study in a **persistent single-file Relate database**. One file keeps the synthetic conversations, model signals, and repair outcomes together so a judge can download and query them without starting a database server.
+
+- `(:Conv)-[:HAS_TURN]->(:Turn)-[:USES]->(:Feature)` connects each conversation to the model features measured at its turns. The API follows shared features to find similar stale answers. The Mechanism atlas counts features that recur across different families.
+- `(:Conv)-[:TRIED]->(:Policy)` records whether each prompt repair worked. The API reads those results for the selected and related cases.
+- The backend queries the study store with Relate CLI and Cypher. It also builds a separate DB-2 store for the earlier measured atlas, accessible through the locked `relate-db` Python package.
+
+`make demo` builds `data/graphs/ctxdebug/ctxdebug-v1.rl` from the [checksummed study bundle](backend/artifacts/ctxdebug/SHA256SUMS). The [hackathon release](https://github.com/TranTungDuong02082006/synapse/releases/tag/hackathon-2026) also contains the ready-to-query file and its SHA-256 checksum. Run this query against the local or downloaded file:
+
+```sh
+relate query -d data/graphs/ctxdebug/ctxdebug-v1.rl --read-only --mode markdown <<'CYPHER'
+MATCH (c:Conv) RETURN count(c) AS traced_conversations;
+MATCH (c:Conv {id: 'shipping_service-014'})-[:HAS_TURN]->(:Turn)-[a:USES]->(f:Feature)<-[b:USES]-(:Turn)<-[:HAS_TURN]-(d:Conv {chosen: 'old'})
+WHERE d.id <> c.id AND a.pull < 0 AND b.pull < 0
+RETURN d.id AS similar_case, count(DISTINCT f) AS shared_features
+ORDER BY shared_features DESC, similar_case LIMIT 3;
+CYPHER
+```
+
+The release store contains **450 traced conversations**. The query returns `shipping_service-089` first, with **eight shared features**.
+
 ## How it works
 
 One question is asked of the model: **at the last position, does it lean toward the new value or the old one?** The score is the *margin*, `logit(first token of new) − logit(first token of old)`. Negative means it is about to answer with the old value. Everything below is a way of splitting that margin across the turns of the conversation.
@@ -74,38 +120,25 @@ Repeating the correction is the strongest edit (58% vs 37% on the tuning familie
 
 Limits: one small model, synthetic conversations from 9 templates, bf16 on Apple MPS, 450 traced conversations. Details and the choices fixed before held-out evaluation are in [docs/05-study-design.md](docs/05-study-design.md).
 
-## Try it
-
-Requires [`uv`](https://docs.astral.sh/uv/) and the [Relate CLI v1.2.0](https://github.com/relatedb/relate/releases/tag/v1.2.0) on your `PATH` (or `RELATE=/path/to/relate`). No GPU, model weights or API key are needed: the demo serves the precomputed study.
-
-```sh
-make demo            # http://127.0.0.1:8000
-make verify          # unit tests, then the API smoke test (run while the demo is up)
-```
-
-1. Open the **Debugger** tab and pick a stale conversation. The model answered the old value after a correction.
-2. Read the verdict: which turn the model relied on, whether the removal test agrees, and which edit repaired similar failures.
-3. Use **Similar failures** to jump to conversations that share internal features, and compare which repairs worked there.
-4. **Study evidence** shows every table above with its interval and the caveats. **Mechanism atlas** lists features that recur in stale answers across families.
-5. **Try yours** is for your own conversation (next section).
-
-### Try your own conversation
+## Try your own conversation
 
 Open **Try yours** at `/debug.html#try` and send a message. Gemma streams its reply in the chat. Select **Analyze reply**, choose a reply token, then trace it to open the same 3D graph controls as Debugger. The flat view is available when WebGL is unavailable. You can also paste a transcript or JSON chat.
 
-Choose **Edit**, **Insert before**, or **Insert after last prompt as variant** to test a different prompt while retaining the original. Synapse keeps the earlier replies and regenerates from the changed prompt onward. Use **Trace variant token** to inspect a token the variant generated. When both versions have a final reply, **Compare graphs** traces the same token with the same original answer prefix in each version. The comparison shows the generated replies, the probability change for that token, and the largest changes in retained signals. Toggle between the graphs to inspect their paths. **Keep variant** continues the chat from the changed version.
+Choose **Edit**, **Insert before**, or **Insert after last prompt as variant** to test a different prompt while retaining the original. Synapse keeps the earlier replies and regenerates from the changed prompt onward. Use **Trace variant token** to inspect a token the variant generated. **Compare graphs** pairs the selected reply with the reply to the corresponding prompt. It traces the same token using the original reply prefix in both versions. For an inserted reply without a counterpart, **Compare latest replies** compares the latest completed reply in each version. Toggle between the graphs to inspect the paths, probability change, and retained signal changes. **Keep variant** continues the chat from the changed version.
 
 Chat accepts up to 15 context messages and 4,096 context tokens per request. Gemma can generate up to 256 tokens per reply. Graph tracing accepts up to 768 tokens across the rendered history and the reply text before the selected token. For a longer chat, you can trace an earlier reply with a shorter history. The conversation and graph comparison live in the browser tab. Prepared traces are held temporarily by the server.
 
 **New chat** discards the current chat's prepared traces and asks its running generation or trace to stop. You can type the next message while the worker finishes its current token or attribution batch. Sending is available once the worker releases that chat.
 
 ```sh
+uv python install 3.12
 uv run --project backend --extra experiments python -c \
   "from huggingface_hub import snapshot_download as d; d('unsloth/gemma-3-1b-it', local_dir='data/models/gemma-3-1b-it')"
-make demo-chat       # http://127.0.0.1:8000/debug.html#try
+make demo-chat LIVE_DEVICE=mps  # Apple Silicon
+# make demo-chat               # CUDA
 ```
 
-Run the server on the machine with the GPU. `make demo-chat` defaults to CUDA. Set `LIVE_DEVICE=mps` for Apple Silicon when PyTorch reports MPS available, or `LIVE_DEVICE=cpu` for a local smoke test. The worker loads the Gemma Scope 2 transcoder on the first trace. Set `MODEL_DIR`, `LIVE_TRANSCODER`, or `LIVE_DTYPE` to override the defaults. `make demo-live` still exposes the forward-pass-only replay API at `/api/ctx/replay` without the tracing dependencies.
+Stop `make demo` before starting `make demo-chat` on the same port, then open [Try yours](http://127.0.0.1:8000/debug.html#try). The worker runs locally and loads the Gemma Scope 2 transcoder on the first trace. Internet access is needed to download uncached weights. Use `LIVE_DEVICE=cpu` for a local smoke test. Set `MODEL_DIR`, `LIVE_TRANSCODER`, or `LIVE_DTYPE` to override the defaults. `make demo-live` exposes the forward-pass-only replay API at `/api/ctx/replay`. The recorded study remains available with `make demo` when the live worker or WebGL is unavailable. Select **Flat** to explore the graph in 2D.
 
 A container image is provided (`Dockerfile`): `docker build -t synapse . && docker run -p 8000:8000 synapse`. It builds both Relate stores at image build time.
 
@@ -142,8 +175,10 @@ The 3D influence map reuses the attribution-space viewer built on the frontend b
 
 ## AI tool disclosure
 
-Research, documentation and code in this repository are developed with the help of AI coding tools (Claude Code).
+Claude Code and OpenAI Codex assisted research, implementation, documentation, and testing. Gemma 3 1B IT generates study and live replies and writes explanations from selected trace evidence. The released study uses synthetic conversations. The measured study results and attribution data come from model runs and are included in the release bundle.
 
-## License
+## License and third-party tools
 
-Apache-2.0 — see [LICENSE](LICENSE).
+Synapse code is licensed under [Apache-2.0](LICENSE). The model weights are downloaded separately. See the [Gemma Terms of Use](https://ai.google.dev/gemma/terms) for Gemma 3 1B IT, distributed for this setup via the [Unsloth mirror](https://huggingface.co/unsloth/gemma-3-1b-it). The [Gemma Scope 2 transcoders from Google DeepMind](https://huggingface.co/google/gemma-scope-2-1b-it) are licensed under CC BY 4.0 and loaded in [circuit-tracer format](https://huggingface.co/mwhanna/gemma-scope-2-1b-it).
+
+Synapse uses [Relate](https://github.com/relatedb/relate), [PyTorch](https://github.com/pytorch/pytorch), [Transformers](https://github.com/huggingface/transformers), [circuit-tracer](https://github.com/decoderesearch/circuit-tracer/blob/main/LICENSE), [NNsight](https://github.com/ndif-team/nnsight), and [FastAPI](https://github.com/fastapi/fastapi). The vendored assets include [Three.js (MIT)](web/vendor/three/LICENSE), [IBM Plex Sans (OFL 1.1)](web/vendor/ibm-plex-sans/LICENSE), and [Source Sans 3 (OFL 1.1)](web/vendor/source-sans/LICENSE).

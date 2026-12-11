@@ -1,68 +1,28 @@
-# Synapse — Devpost submission checklist
+# Synapse submission checklist
 
-Owner: Mingpham (OPS-2) · Reviewer: TranTungDuong02082006 · Submitter: TranTungDuong02082006 (confirm at kickoff)
+**Devpost deadline** · 11 December 2026 at 6:00 PM PST, or **12 December 2026 at 09:00 Vietnam time**. One registered team member submits one entry and lists the other participants. [Official rules](https://relate.devpost.com/rules) · [Schedule](https://relate.devpost.com/details/dates)
 
-**Deadline:** 11/12/2026 6:00 PM PST = **09:00 on 12/12/2026, Vietnam time**. Internal target: **10/12**. 11/12 is the buffer.
-Sources: [Devpost rules](https://relate.devpost.com/rules) · [Dates](https://relate.devpost.com/details/dates) · roadmap §5 · product proposal §15.
+## Release and submission
 
-Each item needs evidence: `task · commit/dataset · command and result, or link · reviewer`.
+| Item | Evidence or action |
+| --- | --- |
+| Public GitHub repository and required topic | [Synapse](https://github.com/TranTungDuong02082006/synapse) has the `relate` and `relate-neo4j-hackathon` topics. Keep the repo public with `relate` through the winner announcement. |
+| Release revision and persistent graph | [`hackathon-2026`](https://github.com/TranTungDuong02082006/synapse/releases/tag/hackathon-2026) identifies the code and publishes `ctxdebug-v1.rl` and its checksum. The [checksummed bundle](../backend/artifacts/ctxdebug/SHA256SUMS) is the source for the study file. |
+| Judge setup | [README](../README.md#run-the-judge-demo) explains how to install Relate CLI v1.2.0, run `make demo`, and inspect the graph. The recorded study runs without model weights or an API key. The live worker is optional and runs locally. |
+| Project description and disclosures | [Devpost draft](DEVPOST_SUBMISSION.md) contains the text, links, explanation of Relate, third-party credits, and AI-use statement. |
+| Gallery image | [Debugger screenshot](../docs/media/synapse-debugger.jpg), captured with the recorded shipping example. |
+| Video | The team supplies the video. Add its URL to Devpost, check that it is at most two minutes, and open it signed out to verify access. Use only audio and images the team can share. |
+| Team entry | The designated submitter lists dk0z, Long Ha, Mingpham, and TranTungDuong02082006 in the single team entry. Save the Devpost confirmation URL after submitting. |
 
-## Release identity
+## Rehearsal and evidence
 
-| Field | Value |
-|---|---|
-| Release commit SHA | _TBD_ |
-| Dataset package ID + checksum | `synapse-update-delay-expanded-v1` · [SHA256SUMS](../backend/artifacts/delay-expanded/SHA256SUMS) |
-| Relate version | v1.2.0 (pinned, see RUNBOOK) |
-| Demo URL | _TBD (hosting not decided)_ |
-| Video URL (≤ 2 min) | _TBD (FE-3, dk0z)_ |
+| Check | How to verify | Expected result |
+| --- | --- | --- |
+| Clean startup | From the release checkout, run `make demo`, then `curl -fsS http://127.0.0.1:8000/api/ctx/health`. | The study is ready and the store has 450 traced conversations. |
+| Diagnosis and repair | Open the [shipping case](http://127.0.0.1:8000/debug.html#debugger?case=shipping_service-014). Open **Repairs** and follow a **Similar failures** link. | Expected reply is Ground, actual reply is Standard. The generic latest-information reminder fixed this case. The graph and removal result appear separately. |
+| Relate traversal | Run the [read-only Cypher example](../README.md#how-synapse-uses-relate) against the published `.rl` file. | `shipping_service-089` is the first neighbour with eight shared features. The app reads these relationships from Relate. |
+| Evidence and error handling | Run `make verify` with the demo running. | Tests cover the API, study numbers, expected failure responses, and opening related cases. |
+| Live chat | Start the [optional local worker](../README.md#try-your-own-conversation). Send a short synthetic prompt, trace a reply token, then edit the prompt and compare the graphs. | Gemma generates both replies live. The comparison uses one target token across both contexts. If the worker is unavailable, use the recorded study. |
+| Public access | Open GitHub, the release, and the final video link signed out. | Judges can access the code, the database and the video without the team's credentials. |
 
-## 1. Repository
-
-- [ ] Repo is **public**: kept private on purpose until it is ready; TranTungDuong02082006 switches it before submitting
-- [ ] Topic `relate` present (required), plus `relate-neo4j-hackathon` (both already set)
-- [ ] Stays public with the topic until results are announced (after 17/12)
-- [ ] License Apache-2.0 at the root (present)
-- [ ] README: title, what it does, why it is useful, install and run steps, demo/video link, screenshot or GIF
-
-## 2. Runs from scratch (roadmap gate 1)
-
-- [ ] Someone other than Mingpham runs `make demo` from a clean checkout by following the README only
-- [ ] Environment, exact commands and output recorded
-- [ ] Browser opens the app, the API reads the ingested Relate store, `/healthz` returns 200
-- [ ] No GPU, model weights or API key needed
-
-## 3. End-to-end flow (roadmap gate 2)
-
-- [ ] Tester picks the failing case and sees the old fact and the correction turn
-- [ ] Opens the attribution path and clicks a feature to reach at least one other case
-- [ ] Sees the knockout result of the original case, labelled as pre-recorded
-- [ ] Clip or checklist attached, plus the matching Cypher output
-
-## 4. Evidence is traceable (roadmap gate 3)
-
-- [ ] Displayed scores match the original model run logs
-- [ ] Release data is the real versioned package, not the fixture
-- [ ] Missing evidence displays as "insufficient evidence"
-- [ ] All published artefacts are allowed to be published
-
-## 5. Devpost form
-
-- [ ] Project title and short description
-- [ ] Link to the GitHub repo
-- [ ] Install and run instructions
-- [ ] Working demo link **or** a public video ≤ 2 minutes, viewable without login (checked in incognito)
-- [ ] Video is made by the team; music and images are cleared for use
-- [ ] Relate capabilities actually used (list only what ships: e.g. Cypher, path queries, Python `relate-db`, `relate serve`)
-- [ ] Third-party tools and attribution: Gemma (Gemma Terms of Use), Gemma Scope (CC-BY-4.0), circuit-tracer (MIT), Neuronpedia data if used (check its licence)
-- [ ] Rights to data and assets (all conversations are synthetic)
-- [ ] Reused code and libraries declared; project started on or after 11/11/2026
-- [ ] Significant AI use disclosed (Claude Code for development; any LLM used for feature labels)
-- [ ] No Neo4j or Relate logos used in a way that suggests sponsorship
-
-## 6. Team submission (roadmap gate 5)
-
-- [ ] One submission for the whole team, made by the confirmed submitter's Devpost account
-- [ ] All four members added: dk0z, Long Ha, Mingpham, TranTungDuong02082006
-- [ ] Every link re-checked in an incognito window after submitting
-- [ ] Submission link or confirmation recorded here before 09:00 on 12/12 (VN)
+The study measurements, removal tests, and repair outcomes are recorded from model runs. The running demo queries Relate and renders the graph on demand. Try yours generates and traces new replies when a model worker is configured. The project uses synthetic study data and the team's Synapse branding.
