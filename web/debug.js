@@ -84,7 +84,10 @@ async function openCase(id) {
     current = data;
   } catch (e) { if (request === caseRequest) say(e.message, true); return; }
   say("");
-  if (!$("tab-debugger").hidden) history.replaceState(null, "", `#debugger?case=${encodeURIComponent(id)}`);
+  if (!$("tab-debugger").hidden) {
+    history.replaceState(null, "", `#debugger?case=${encodeURIComponent(id)}`);
+    window.dispatchEvent(new Event("synapse-case-url"));
+  }
   document.querySelectorAll("#cases button").forEach((b) => b.setAttribute("aria-current", String(b.dataset.id === id)));
   renderCase();
 }
