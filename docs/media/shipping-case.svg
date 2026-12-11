@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 116" role="img" aria-labelledby="title desc">
+  <title id="title">The shipping correction</title>
+  <desc id="desc">Case 014. The user corrected the service to Ground. Gemma replied Standard.</desc>
+  <rect width="880" height="116" rx="8" fill="#101d19"/>
+  <g font-family="monospace" font-size="13" letter-spacing="1.2">
+    <text x="28" y="43" fill="#aec3bc">SHIPPING SERVICE</text>
+    <text x="28" y="76" fill="#e5f2ec" font-size="20" letter-spacing="0">Case 014</text>
+    <path d="M222 25V91" stroke="#3b5047"/>
+    <text x="250" y="40" fill="#bdcfc8">USER CORRECTION</text>
+    <text x="608" y="40" fill="#bdcfc8">GEMMA REPLY</text>
+  </g>
+  <g font-family="system-ui, sans-serif" font-size="40" font-weight="600">
+    <text x="248" y="85" fill="#d6efa3">Ground</text>
+    <text x="605" y="85" fill="#ffc49d">Standard</text>
+  </g>
+  <g fill="none" stroke="#688c85" stroke-linecap="round">
+    <path d="M431 70H445C461 70 464 59 480 59S507 77 525 77S545 70 563 70H577"/>
+    <path d="M431 70H447C463 70 468 77 482 77S508 63 525 63S547 70 565 70H577" opacity=".6"/>
+  </g>
+  <circle cx="431" cy="70" r="3" fill="#9cdbd8"/><circle cx="577" cy="70" r="3" fill="#efc39d"/>
+</svg>

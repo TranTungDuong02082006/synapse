@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 394" role="img" aria-labelledby="title desc">
+  <title id="title">From one Gemma trace to a Relate query across cases</title>
+  <desc id="desc">Two measurements on the shipping conversation: trace the answer through model features and replay with one turn omitted. Relate connects each case to its turns, shared features and tested repairs. Shipping cases 014 and 089 share eight features supporting the stale value.</desc>
+  <defs>
+    <linearGradient id="paper" x2="1" y2=".6" gradientUnits="objectBoundingBox">
+      <stop stop-color="#101e1c"/><stop offset="1" stop-color="#090f13"/>
+    </linearGradient>
+    <marker id="arrow" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto">
+      <path d="M0 0 6 3 0 6z" fill="#8aaba7"/>
+    </marker>
+  </defs>
+  <rect width="880" height="394" rx="14" fill="url(#paper)"/>
+  <g font-family="system-ui, sans-serif">
+    <g font-family="monospace" font-size="13" fill="#b3c9bf" letter-spacing="1.4">
+      <text x="32" y="39">WITHIN A CONVERSATION</text><text x="465" y="39">ACROSS THE STUDY</text>
+    </g>
+    <path d="M32 55H411 M465 55H848 M438 26V367" stroke="#344846" fill="none"/>
+    <g fill="#f4f4e9" font-weight="600" font-size="26">
+      <text x="32" y="98">Trace and replay</text><text x="465" y="98">Query Relate</text>
+    </g>
+    <text x="32" y="129" font-size="16" fill="#b8cac4">Gemma 3 1B IT · recorded shipping case</text>
+    <text x="465" y="129" font-size="16" fill="#b8cac4">450 cases in a single graph database</text>
+    <g fill="none" stroke-width="1.7" stroke="#8aaba7">
+      <path d="M44 169V295"/><path d="M44 214H65 M44 295H65" marker-end="url(#arrow)"/>
+    </g>
+    <circle cx="44" cy="169" r="5" fill="#d6efa3"/>
+    <g fill="#daedbc" font-size="17"><text x="62" y="175">New vs. old answer score</text></g>
+    <g fill="#edf7f0" font-size="19" font-weight="600">
+      <text x="78" y="220">Attribution</text><text x="78" y="301">Removal test</text>
+    </g>
+    <g fill="#b8cac4" font-size="16">
+      <text x="78" y="246">Sum feature influence by turn.</text>
+      <text x="78" y="327">Omit one turn. Measure the change.</text>
+    </g>
+    <g font-family="monospace" font-size="15" fill="#c6e7e5">
+      <text x="465" y="178">shipping_service-014</text><text x="465" y="289">shipping_service-089</text>
+    </g>
+    <g fill="none" stroke="#76bfc2" stroke-width="1.6">
+      <path d="M652 172C695 172 683 205 716 215 M652 283C695 283 683 249 716 239"/>
+      <path d="M652 172C685 172 692 222 716 224 M652 283C685 283 692 232 716 230" opacity=".45"/>
+    </g>
+    <g fill="#9cdfe2"><circle cx="650" cy="172" r="4"/><circle cx="650" cy="283" r="4"/></g>
+    <rect x="714" y="192" width="131" height="70" rx="8" fill="#19302d" stroke="#537670"/>
+    <text x="780" y="220" text-anchor="middle" font-size="22" font-weight="600" fill="#dbf2ac">8 shared</text>
+    <text x="780" y="243" text-anchor="middle" font-size="16" fill="#d9eae1">features</text>
+    <path d="M465 324H846" stroke="#344846"/>
+    <text x="465" y="355" font-size="16" fill="#e6d5a6">TRIED</text>
+    <text x="530" y="355" font-size="16" fill="#c7d7cd">links each case to its repair outcomes.</text>
+  </g>
+</svg>

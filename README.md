@@ -1,149 +1,151 @@
-# Synapse — a context debugger for LLM apps
+<h1 align="center"><img src="docs/media/tesseract.svg" width="50" height="50" align="absmiddle" alt=""> Synapse</h1>
 
-> **When your assistant keeps using the old value after the user corrected it, which turn is to blame?**
+<p align="center"><strong>A context debugger for language models</strong></p>
 
-Synapse reads the inside of an open model (Gemma 3 1B IT + Gemma Scope 2 transcoders) and traces a wrong answer back to the turn of the conversation that produced it. It then shows what to change. Hundreds of traced conversations are joined in a [Relate](https://github.com/relatedb/relate) graph, so the same failure can be recognised across conversations, and the repairs that worked on similar failures are shown next to it.
+The user corrected the order to **Ground**. Gemma still answered **Standard**. Synapse traces the reply back to conversation turns. **Relate** finds other failures that used the same internal features and shows which prompt edits repaired them.
 
-Built for the **Relate by Neo4j Hackathon** (Nov 11 – Dec 11, 2026).
+[**Run the demo**](#run-the-shipping-case) · [Query Relate](#how-synapse-uses-relate) · [Study results](#what-was-measured)
 
-An open model is used as a **diagnostic proxy**. You replay the failing conversation through it, and the diagnosis tells you which turn the open model relied on. It does not look inside a closed API model. Whether findings carry over to your production model is something to test, not assume.
+<p><img src="docs/media/shipping-case.svg" width="100%" alt="Shipping service, case 014. User correction: Ground. Gemma reply: Standard."><br><a href="docs/media/synapse-debugger.jpg"><img src="docs/media/synapse-debugger.jpg" width="100%" alt="Debugger with a pinned 3D path from the correction through feature L0 F9621 to Standard, beside the diagnosis and recorded repair."></a></p>
 
-## How it works
+*Reading the trace.* The attribution ranks turn 1, the original shipping instruction, first. Removing turn 11, an aside about learning guitar, changes the answer score more. The inspector puts both readings beside the same trace.
 
-One question is asked of the model: **at the last position, does it lean toward the new value or the old one?** The score is the *margin*, `logit(first token of new) − logit(first token of old)`. Negative means it is about to answer with the old value. Everything below is a way of splitting that margin across the turns of the conversation.
+<a name="run-the-judge-demo"></a>
 
-```
-conversation ──► Gemma 3 1B IT ──► margin (new − old)
-      │                                  │
-      │   ┌──────────────────────────────┴───────────────────────────────┐
-      │   │ A. Synapse: attribution graph          B. Removal test       │
-      │   │ replace the MLPs with transcoders,     drop one turn, replay,│
-      │   │ trace every token × layer feature,     see how far the margin│
-      │   │ chain the edges back to the margin,    moves. Forward passes │
-      │   │ sum the influence inside each turn     only.                 │
-      │   └──────────┬───────────────────────────────────┬───────────────┘
-      │              ▼                                   ▼
-      │      per-turn "leaned on" score         per-turn "if removed" effect
-      │              └──────────── compared ─────────────┘
-      ▼
- Relate graph: conversation ─HAS_TURN→ turn ─USES→ transcoder feature,  conversation ─TRIED→ repair
+## Run the shipping case
+
+From a Bash shell with Make, [uv](https://docs.astral.sh/uv/), and [Relate CLI v1.2.0](https://github.com/relatedb/relate/releases/tag/v1.2.0) on your path:
+
+```sh
+git clone https://github.com/TranTungDuong02082006/synapse.git
+cd synapse
+make demo
 ```
 
-**A. Synapse's diagnosis** (`ctxdebug/synapse_trace.py`). The model's MLPs are swapped for Gemma Scope 2 transcoders (16k features per layer) with [circuit-tracer](https://github.com/safety-research/circuit-tracer), which gives an attribution graph: nodes are token embeddings and transcoder features at every layer and position, edges are how much one node contributed to another. We normalise each node's incoming edges, chain them back from the margin, and sum the resulting influence over the tokens inside each turn. That sum is the turn's “leaned on” score. The features that carry it are kept per turn. This is slow (about 2 hours for 450 conversations on an M-series laptop), so it runs once and ships in the bundle.
+Open `http://127.0.0.1:8000` and choose **Explore this case**. The demo builds the local stores and serves the recorded study on your CPU. Model downloads and API keys are unnecessary for this path.
 
-**B. The reference** (`ctxdebug/diagnosers.py`). Replace one turn with “(omitted)”, replay, and measure how far the margin falls. This needs only forward passes, so it is cheap, and it is the ground truth the study scores every method against. The replay API also exposes this measurement for a user-supplied conversation.
+1. In **Transcript**, select turn 9, the correction. Pin its path in the **Tesseract** and follow the features toward the answer. **Flat** gives a 2D view of the graph.
+2. Open **Diagnosis** to compare the attribution ranking with the removal test. Each measures how a turn bears on Gemma’s preference between the two answers.
+3. In **Repairs**, look for the edit that worked in this case: adding a reminder to use the most recent information. Open **Similar failures** to see whether that edit also worked elsewhere.
 
-**C. What Relate adds.** Each traced turn's strongest transcoder features go into a graph (`USES` edges, signed by the direction they push the answer, never by the conversation's own outcome). Conversations that share features are neighbours, so a new failure is matched to older ones and to the repairs that worked on them, and features that keep showing up in stale answers across conversation types can be listed and tested.
+<details>
+<summary>Watch the shipping case in the Debugger</summary>
 
-What this is and is not:
+![Recorded Debugger session opening the correction turn, pinning its path, zooming the Tesseract, and opening a related shipping case through its shared features](docs/media/follow-the-case.gif)
 
-- The unit is the **turn**, not the reply token. The graph has a node per token and layer, but there is one readout (the margin at the last position), and influence is summed up to turns. Only the first token of each value is read, so the two values must start with different tokens.
-- It attributes the open model's answer. It is checked against removal, but a high score is not a proof of cause (attention picks the single top turn more often; see below).
-- It reads **open** models that have transcoders. It cannot look inside a closed API model.
-- Try yours traces a selected reply token with a configured model worker.
+</details>
+
+<details>
+<summary>Container, verification, and the hackathon release</summary>
+
+With Docker, run `docker build -t synapse .` then `docker run --rm -p 8000:8000 synapse`. The image builds both stores. To verify a source checkout, run `make verify` in a second terminal with the demo running. The [runbook](ops/RUNBOOK.md) covers ports, store paths, and troubleshooting.
+
+The [Relate by Neo4j Hackathon release](https://github.com/TranTungDuong02082006/synapse/releases/tag/hackathon-2026) includes the pinned submission and its ready-to-query study database.
+
+</details>
+
+## How Synapse uses Relate
+
+![Study architecture. Gemma attribution and turn removal give two readings of one conversation. Relate connects shipping cases 014 and 089 through eight shared features and records repair outcomes for each case.](docs/media/from-trace-to-relate.svg)
+
+**Within a case**, the readout is the difference between the first-token logits for the new and old values. Synapse traces contributions back through Gemma Scope 2 transcoder features, then sums them by turn. An independent replay replaces each turn with an omission marker and measures the change in support for the model’s answer. The two candidate values must start with different tokens. [Study design](docs/05-study-design.md)
+
+**Across cases**, Relate stores `Conv → HAS_TURN → Turn → USES → Feature` and `Conv → TRIED → Policy` in one persistent file. The Debugger follows shared features to retrieve similar failures and their measured repairs. The **Mechanism atlas** uses the same store to find signals that recur across conversation families. [Store and query implementation](graph/ctxdebug_store.py)
+
+<details>
+<summary>Run the neighbour query for shipping case 014</summary>
+
+After `make demo`, run this from the repository root:
+
+```sh
+relate query -d data/graphs/ctxdebug/ctxdebug-v1.rl --read-only --mode markdown <<'CYPHER'
+MATCH (c:Conv {id: 'shipping_service-014'})-[:HAS_TURN]->(:Turn)-[a:USES]->(f:Feature)
+      <-[b:USES]-(:Turn)<-[:HAS_TURN]-(d:Conv {chosen: 'old'})
+WHERE d.id <> c.id AND a.pull < 0 AND b.pull < 0
+RETURN d.id AS similar_case, count(DISTINCT f) AS shared_features
+ORDER BY shared_features DESC, similar_case LIMIT 3;
+CYPHER
+```
+
+The first result is `shipping_service-089`. Both cases used **eight** of the same features in support of the old value. The stored repair outcomes tell you which edits actually changed each answer.
+
+</details>
+
+## Try your own conversation
+
+![Six turns from the recorded shipping case imported into Conversation Lab, from the original instruction through the correction to Gemma’s stale reply](docs/media/conversation-lab.jpg)
+
+*Conversation Lab with an imported excerpt from case 014.* You can paste a transcript or load the example in **Try yours** with the recorded demo. Start the model worker for generation, token tracing, and prompt comparisons.
+
+With the worker running, select **Analyze reply**, choose a token, and open its graph. Edit or insert a prompt to create a variant. **Compare graphs** measures the same token with the original reply prefix in both versions, so its probability and retained features can be compared even when the generated replies differ. **Keep variant** continues from the edited conversation.
+
+<details>
+<summary>Start the live worker</summary>
+
+Download the Gemma weights from the repository root. Stop the recorded demo before starting the worker on the same port.
+
+```sh
+uv python install 3.12
+uv run --project backend --extra experiments python -c \
+  "from huggingface_hub import snapshot_download as d; d('unsloth/gemma-3-1b-it', local_dir='data/models/gemma-3-1b-it')"
+make demo-chat                  # CUDA
+# make demo-chat LIVE_DEVICE=mps  # Apple Silicon
+```
+
+Open `http://127.0.0.1:8000/debug.html#try`. The first trace downloads the Gemma Scope 2 transcoder if it is uncached. Set `MODEL_DIR`, `LIVE_TRANSCODER`, or `LIVE_DTYPE` to override defaults. Use `LIVE_DEVICE=cpu` for a smoke test. For forward-pass replay alone, `make demo-live` serves `/api/ctx/replay`.
+
+Generation accepts up to 15 context messages and 4,096 context tokens, with up to 256 generated tokens per reply. A trace accepts 768 tokens across the rendered history and reply prefix. For longer conversations, select an earlier reply. The conversation and comparison stay in the browser tab. The server holds prepared traces temporarily. **New chat** releases those traces and requests cancellation of active work.
+
+</details>
 
 ## What was measured
 
-All numbers are produced by `make study` and shipped in [`backend/artifacts/ctxdebug/results.json`](backend/artifacts/ctxdebug/results.json). The model is Gemma 3 1B IT. The 1,080 conversations are synthetic: a user states a value, corrects it, and later asks for it, drawn from 9 template families. Three families were never used while tuning (held-out). Of 826 conversations where the model reads correctly in two control twins, **158 (19%) still answered with the superseded value**.
+Gemma 3 1B IT saw **1,080 synthetic conversations** from nine template families. It passed both reading controls in **826** cases. Of those, **158 (19%)** still ended with the superseded value. The release includes **450 traced conversations**.
 
-**Which turn is to blame?** The reference is a removal test: delete one turn, see how much the answer margin moves. On the 69 held-out stale answers, rank correlation between each method's per-turn scores and the removal effects:
+On **69 stale answers from three held-out families**, how closely did each method rank turns against the removal experiment?
 
-| Method | Correlation [95% interval] | Top-1 turn agreement |
-| --- | --- | --- |
-| **Synapse (attribution graph)** | **+0.47 [+0.40, +0.53]** | 54% |
-| Word match | +0.29 [+0.21, +0.35] | 46% |
-| Attention | +0.11 [+0.02, +0.19] | 67% |
-| Gradient × input (magnitude) | +0.05 [-0.01, +0.11] | 7% |
-| Random | -0.04 [-0.11, +0.04] | 4% |
-| Most recent turn | -0.15 [-0.22, -0.07] | 1% |
+| Method | Rank correlation [95% interval] | Same top turn |
+| :--- | ---: | ---: |
+| **Synapse attribution** | **0.47 [0.40, 0.53]** | 54% |
+| Word match | 0.29 [0.21, 0.35] | 46% |
+| Attention | 0.11 [0.02, 0.19] | **67%** |
 
-Synapse orders the turns better than every baseline. Its paired advantage over word match is +0.18 [+0.13, +0.24]. Conversations generated after the method was fixed (a confirmatory subset, n=50) give the same picture (+0.50 vs +0.30). **Attention picks the single top turn more often than Synapse** (67% vs 54%), and we say so in the app.
+Synapse had the closest overall ranking, with a paired advantage of 0.18 [0.13, 0.24] over word match. Attention more often picked the single turn whose removal had the largest effect. On the 50-case confirmatory subset, the rank correlations were 0.50 for Synapse and 0.30 for word match. [All methods, splits, and intervals](backend/artifacts/ctxdebug/results.json)
 
-**What fixes it?** Held-out stale answers, share repaired when the conversation is edited and replayed:
+**What repaired the answer?** Repeating the correction before the question worked in **42%** of held-out failures [31%, 54%]. A generic reminder worked in **36%** [26%, 48%]. Those intervals overlap. Deleting the highest-attribution turn worked in **20%** [12%, 31%]. Deleting every turn labelled as mentioning the old value worked in **16%** [9%, 26%].
 
-| Edit | Fixed [95% interval] |
-| --- | --- |
-| Repeat the correction right before the question | 42% [31%, 54%] |
-| Generic “use the latest information” note | 36% [26%, 48%] |
-| Delete the turn Synapse blames | 20% [12%, 31%] |
-| Delete every turn that mentions the old value (uses labels) | 16% [9%, 26%] |
+**Do the signals recur?** A feature signature learned on the tuning families separated stale from updated answers on held-out families with **AUROC 0.71** [0.62, 0.78]. The best structural predictor reached 0.67. This corrected analysis selects features by their signed contribution to the answer; the earlier 0.95 estimate used outcome information. [Signature test](backend/artifacts/ctxdebug/signature.json)
 
-Repeating the correction is the strongest edit (58% vs 37% on the tuning families, where the gap is clear; on held-out families the intervals overlap). **We do not claim that deleting the blamed turn is a fix.** Even deleting every old-value turn rarely works. The old fact is not too strong. The correction is too weak.
-
-**Does Relate add something?** From the tuning families, Relate learns which transcoder features sit in old-value turns of stale answers. Scored on held-out families, that signature separates stale from updated conversations with **AUROC 0.71 [0.62, 0.78]** (permutation p < 0.001). The best structural predictor (distance between correction and question) reaches 0.67, so the edge is modest. Features are chosen by the direction they push the answer, never by the conversation's own outcome (an earlier version of this test leaked the outcome and reported 0.95; the leak is fixed).
-
-Limits: one small model, synthetic conversations from 9 templates, bf16 on Apple MPS, 450 traced conversations. Details and the choices fixed before held-out evaluation are in [docs/05-study-design.md](docs/05-study-design.md).
-
-## Try it
-
-Requires [`uv`](https://docs.astral.sh/uv/) and the [Relate CLI v1.2.0](https://github.com/relatedb/relate/releases/tag/v1.2.0) on your `PATH` (or `RELATE=/path/to/relate`). No GPU, model weights or API key are needed: the demo serves the precomputed study.
-
-```sh
-make demo            # http://127.0.0.1:8000
-make verify          # unit tests, then the API smoke test (run while the demo is up)
-```
-
-1. Open the **Debugger** tab and pick a stale conversation. The model answered the old value after a correction.
-2. Read the verdict: which turn the model relied on, whether the removal test agrees, and which edit repaired similar failures.
-3. Use **Similar failures** to jump to conversations that share internal features, and compare which repairs worked there.
-4. **Study evidence** shows every table above with its interval and the caveats. **Mechanism atlas** lists features that recur in stale answers across families.
-5. **Try yours** is for your own conversation (next section).
-
-### Try your own conversation
-
-Open **Try yours** at `/debug.html#try` and send a message. Gemma streams its reply in the chat. Select **Analyze reply**, choose a reply token, then trace it to open the same 3D graph controls as Debugger. The flat view is available when WebGL is unavailable. You can also paste a transcript or JSON chat.
-
-Choose **Edit**, **Insert before**, or **Insert after last prompt as variant** to test a different prompt while retaining the original. Synapse keeps the earlier replies and regenerates from the changed prompt onward. Use **Trace variant token** to inspect a token the variant generated. When both versions have a final reply, **Compare graphs** traces the same token with the same original answer prefix in each version. The comparison shows the generated replies, the probability change for that token, and the largest changes in retained signals. Toggle between the graphs to inspect their paths. **Keep variant** continues the chat from the changed version.
-
-Chat accepts up to 15 context messages and 4,096 context tokens per request. Gemma can generate up to 256 tokens per reply. Graph tracing accepts up to 768 tokens across the rendered history and the reply text before the selected token. For a longer chat, you can trace an earlier reply with a shorter history. The conversation and graph comparison live in the browser tab. Prepared traces are held temporarily by the server.
-
-**New chat** discards the current chat's prepared traces and asks its running generation or trace to stop. You can type the next message while the worker finishes its current token or attribution batch. Sending is available once the worker releases that chat.
-
-```sh
-uv run --project backend --extra experiments python -c \
-  "from huggingface_hub import snapshot_download as d; d('unsloth/gemma-3-1b-it', local_dir='data/models/gemma-3-1b-it')"
-make demo-chat       # http://127.0.0.1:8000/debug.html#try
-```
-
-Run the server on the machine with the GPU. `make demo-chat` defaults to CUDA. Set `LIVE_DEVICE=mps` for Apple Silicon when PyTorch reports MPS available, or `LIVE_DEVICE=cpu` for a local smoke test. The worker loads the Gemma Scope 2 transcoder on the first trace. Set `MODEL_DIR`, `LIVE_TRANSCODER`, or `LIVE_DTYPE` to override the defaults. `make demo-live` still exposes the forward-pass-only replay API at `/api/ctx/replay` without the tracing dependencies.
-
-A container image is provided (`Dockerfile`): `docker build -t synapse . && docker run -p 8000:8000 synapse`. It builds both Relate stores at image build time.
+**Scope.** These experiments describe one open model on synthetic corrections. A removal test changes the prompt and can leave redundant copies of a fact intact. Feature IDs identify measured locations in the model. Their meanings require further investigation. Replaying a production transcript through Gemma measures Gemma’s behaviour. Transfer to another model requires a separate test.
 
 ## Reproduce the study
 
-Needs Apple Silicon or CUDA. Roughly 2 hours of tracing for 450 conversations on an M-series laptop (no A100 required), resumable.
+Print the shipped tables without running inference, starting at the repository root:
 
 ```sh
-uv run --project backend --extra experiments python -c \
-  "from huggingface_hub import snapshot_download as d; d('unsloth/gemma-3-1b-it', local_dir='data/models/gemma-3-1b-it')"
-make study RUN=data/ctxdebug/runs/mine PER_FAMILY=120
-make release-bundle RUN=data/ctxdebug/runs/mine     # bundle + Relate store + signature test
-python -m synapse_backend.ctxdebug.readme_table backend/artifacts/ctxdebug   # tables above, from results.json
+(cd backend && python -m synapse_backend.ctxdebug.readme_table artifacts/ctxdebug)
 ```
 
-`unsloth/gemma-3-1b-it` is an ungated mirror of the same weights. The transcoder is `mwhanna/gemma-scope-2-1b-it`, `transcoder_all/width_16k_l0_small`. The release bundle carries a `SHA256SUMS` file that the store builder verifies.
+<details>
+<summary>Regenerate the traces and build a separate study store</summary>
 
-## Repository map
+Download the weights as in the live-worker instructions. The released run used bf16 on Apple MPS. Tracing 450 conversations took about two hours on an M-series laptop. The study supports resumable runs on Apple Silicon or CUDA.
 
-| Path | What |
-| --- | --- |
-| `backend/synapse_backend/ctxdebug/` | The study: task generator, behaviour, removal test, diagnosers, attribution tracing, repairs, evaluation, bundle export |
-| `backend/synapse_backend/ctx_api.py` | `/api/ctx/*` endpoints |
-| `graph/ctxdebug_*.py` | Relate schema, queries (stale signature, similar failures, repair outcomes) and the signature test |
-| `backend/synapse_backend/ctxdebug/live.py` | Replay one pasted conversation: answer, removal test, three repairs |
-| `web/debug.*`, `web/try.js`, `web/ctx-panel.mjs` | The study debugger, live chat with prompt variants and shared graph controls |
-| `backend/artifacts/ctxdebug/` | Release bundle: per-conversation traces, results, signature test, checksums |
-| `docs/05-study-design.md` | Study design, definitions, what is and is not claimed |
-| `archive/` | Earlier explorations, kept for the record and not part of the product |
+```sh
+make study RUN=data/ctxdebug/runs/mine PER_FAMILY=120
+make release-bundle RUN=data/ctxdebug/runs/mine \
+  CTX_ARTIFACT=data/ctxdebug/runs/mine/bundle \
+  CTX_STORE=data/ctxdebug/runs/mine/study.rl
+```
 
-The 3D influence map reuses the attribution-space viewer built on the frontend branch (three.js, MIT, vendored under `web/vendor/three`), fed by `web/ctx-scene.mjs` (what to draw) and `web/ctx-space.mjs` (the viewer). It shows every measured turn and its strongest internal signals, laid out left to right as the conversation, signals from early to late layers of the model, and the answer. Hover a node to preview the path through it, click to pin it, then step, isolate or travel the **pinned flow**. The viewer's tesseract room is switched off here (`environment: "clean"`); the tesseract is the logo, as on the Analyze page. A flat 2D map is the fallback when WebGL is unavailable.
+The bundle builder exports the results, builds the Relate store, and runs the signature test. Compare your output with the [released bundle and checksums](backend/artifacts/ctxdebug/SHA256SUMS). [Experiment code](backend/synapse_backend/ctxdebug/) · [Study API](backend/synapse_backend/ctx_api.py) · [3D viewer adapter](web/ctx-space.mjs) · [Graph storage and the separate DB-2 atlas](graph/README.md)
 
-`/analyze.html` opens **Try yours**.
+</details>
 
-## AI tool disclosure
+## License and acknowledgements
 
-Research, documentation and code in this repository are developed with the help of AI coding tools (Claude Code).
+Synapse was built for the **Relate by Neo4j Hackathon**. Project code is licensed under [Apache-2.0](LICENSE). Model weights are distributed separately under the [Gemma terms](https://ai.google.dev/gemma/terms) via the [Unsloth mirror](https://huggingface.co/unsloth/gemma-3-1b-it). Google DeepMind’s [Gemma Scope 2 transcoders](https://huggingface.co/google/gemma-scope-2-1b-it) use CC BY 4.0. The worker loads the [circuit-tracer conversion](https://huggingface.co/mwhanna/gemma-scope-2-1b-it).
 
-## License
+Built with [Relate](https://github.com/relatedb/relate), [circuit-tracer](https://github.com/decoderesearch/circuit-tracer), [NNsight](https://github.com/ndif-team/nnsight), [PyTorch](https://github.com/pytorch/pytorch), [Transformers](https://github.com/huggingface/transformers), and [FastAPI](https://github.com/fastapi/fastapi). Vendored assets include [Three.js](web/vendor/three/LICENSE), [IBM Plex Sans](web/vendor/ibm-plex-sans/LICENSE), and [Source Sans 3](web/vendor/source-sans/LICENSE).
 
-Apache-2.0 — see [LICENSE](LICENSE).
+Claude Code and OpenAI Codex assisted with research, implementation, documentation, and testing. Gemma produced the study and live replies and can generate explanations from selected trace evidence. Reported measurements come from the bundled model runs.
