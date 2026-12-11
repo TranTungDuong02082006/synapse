@@ -9,7 +9,7 @@
 | Public GitHub repository and required topic | [Synapse](https://github.com/TranTungDuong02082006/synapse) has the `relate` and `relate-neo4j-hackathon` topics. Keep the repo public with `relate` through the winner announcement. |
 | Release revision and persistent graph | [`hackathon-2026`](https://github.com/TranTungDuong02082006/synapse/releases/tag/hackathon-2026) identifies the code and publishes `ctxdebug-v1.rl` and its checksum. The [checksummed bundle](../backend/artifacts/ctxdebug/SHA256SUMS) is the source for the study file. |
 | Judge setup | [README](../README.md#run-the-judge-demo) explains how to install Relate CLI v1.2.0, run `make demo`, and inspect the graph. The recorded study runs without model weights or an API key. The live worker is optional and runs locally. |
-| Project description and disclosures | [Devpost draft](DEVPOST_SUBMISSION.md) contains the text, links, explanation of Relate, third-party credits, and AI-use statement. |
+| Project description and disclosures | Use the [project overview](../README.md), [Relate section](../README.md#how-synapse-uses-relate), and [AI and license disclosures](../README.md#ai-tool-disclosure) for the Devpost form. |
 | Gallery image | [Debugger screenshot](../docs/media/synapse-debugger.jpg), captured with the recorded shipping example. |
 | Video | The team supplies the video. Add its URL to Devpost, check that it is at most two minutes, and open it signed out to verify access. Use only audio and images the team can share. |
 | Team entry | The designated submitter lists dk0z, Long Ha, Mingpham, and TranTungDuong02082006 in the single team entry. Save the Devpost confirmation URL after submitting. |

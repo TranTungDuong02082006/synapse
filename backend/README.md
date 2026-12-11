@@ -61,9 +61,9 @@ With `--suite delay --max-graphs 8 --require-pair`, the runner screens the full 
 
 Inspect `measurements.json` for candidate outputs and raw knockout logits. Inspect the dataset tracing metadata for runtime versions, time and peak CUDA memory. The runner records the mounted model version or resolves the downloaded model revision, and resolves the transcoder revision. To replay a measured run, pass the recorded source and revisions along with the seed and tracing settings. Verify the dataset with `SHA256SUMS`. The release still requires a stale-answer case, a correct-answer case, and a shared path feature verified by the Graph queries.
 
-## Team handoff
+## Verify the measured pilot
 
-See [handoff by branch](HANDOFF.md) and the [verified one-case artifact](artifacts/pilot/). From the repository root, verify the artifact before importing:
+From the repository root, verify the [measured one-case artifact](artifacts/pilot/) before importing:
 
 ```sh
 PYTHONPATH=backend uv run --locked --project backend python -m synapse_backend.verify_artifact backend/artifacts/pilot

@@ -49,10 +49,8 @@ def test_measured_pilot_serves_debugger_and_path(tmp_path, monkeypatch):
         assert 'href="/correction.html"' in debugger.text
         correction = api.get("/correction.html")
         assert correction.status_code == 200 and "/timeline.html" not in correction.text
-        design_system = api.get("/design-system.html")
-        assert design_system.status_code == 200 and 'href="/debug.html"' in design_system.text
         assert "javascript" in api.get("/correction-model.mjs").headers["content-type"]
-        for path in ("/timeline.html", "/app.js", "/styles.css"):
+        for path in ("/timeline.html", "/app.js", "/styles.css", "/design-system.html", "/analyze.js"):
             assert api.get(path).status_code == 404
         assert api.get("/healthz").json()["dataset_id"] == "synapse-update-pilot"
         assert api.get("/api/v1/cases").json()[0]["case_id"] == "update-0"
