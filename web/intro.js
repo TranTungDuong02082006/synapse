@@ -5,34 +5,81 @@ const canvas = document.getElementById("field");
 const entrance = document.querySelector(".enter-workspace");
 const preview = document.getElementById("workspace-preview");
 const previewWindow = preview.parentElement;
+const homeTitle = document.title;
+const debuggerPath = new URL(entrance.href).pathname;
 const reduced = matchMedia("(prefers-reduced-motion: reduce)");
 const clamp = (value) => Math.min(1, Math.max(0, value));
 const clampAxis = (value) => Math.min(1, Math.max(-1, value));
 const smooth = (value) => value * value * (3 - 2 * value);
 const holdDuration = 1280;
-const flightDuration = 650;
-const state = { x: 0, y: 0, orbitX: 0, orbitY: 0, rippleX: 0, rippleY: 0, pointerStrength: 0 };
+const flightDuration = 900;
+const state = { x: 0, y: 0, orbitX: 0, orbitY: 0, pointerStrength: 0 };
 const pointer = { x: 0, y: 0, active: false };
-let render, gl, frame;
+let scene, gl, frame;
 let launchedAt = performance.now();
 let previousFrame = launchedAt;
-let pulsedAt = -Infinity;
 let hold = null;
 let flight = null;
 let entry = 0;
 let swallowClick = false;
 let previewReady = false;
 let landed = false;
+let workspaceOpen = false;
 
-function pulse(event) {
-  const bounds = canvas.getBoundingClientRect();
-  state.rippleX = 2 * (event.clientX - bounds.left) / bounds.width - 1;
-  state.rippleY = 1 - 2 * (event.clientY - bounds.top) / bounds.height;
-  pulsedAt = performance.now();
+function applyWorkspaceURL(href) {
+  const win = preview.contentWindow;
+  const oldURL = win.location.href;
+  if (oldURL === href) return;
+  // Top-level history owns navigation. Route the live document without adding
+  // another Back entry or recreating its graph.
+  win.history.replaceState(null, "", href);
+  win.dispatchEvent(new win.HashChangeEvent("hashchange", { oldURL, newURL: href }));
+}
+
+function prepareWorkspace(href) {
+  if (!previewReady) return;
+  if (new URL(href).hash || !preview.contentWindow.location.hash.startsWith("#debugger")) {
+    applyWorkspaceURL(href);
+  }
+}
+
+function showWorkspace(open) {
+  workspaceOpen = open;
+  document.body.classList.toggle("workspace-open", open);
+  previewWindow.inert = !open;
+  previewWindow.setAttribute("aria-hidden", String(!open));
+  preview.tabIndex = open ? 0 : -1;
+  preview.title = open ? "Synapse Debugger" : "Debugger preview";
+  document.title = open ? preview.contentDocument.title : homeTitle;
+  if (open) {
+    cancelAnimationFrame(frame);
+    preview.focus({ preventScroll: true });
+  } else {
+    hold = flight = null;
+    entry = 0;
+    landed = swallowClick = false;
+    launchedAt = performance.now() - 3000;
+    entrance.focus({ preventScroll: true });
+    restart();
+  }
 }
 
 function navigate() {
-  location.assign(entrance.href);
+  if (workspaceOpen) return;
+  const href = flight?.href ?? entrance.href;
+  if (!previewReady) return location.assign(href);
+  prepareWorkspace(href);
+  history.pushState(null, "", preview.contentWindow.location.href);
+  showWorkspace(true);
+}
+
+function restoreRoute() {
+  if (location.pathname === debuggerPath && previewReady) {
+    applyWorkspaceURL(location.href);
+    if (!workspaceOpen) showWorkspace(true);
+  } else if (workspaceOpen) {
+    showWorkspace(false);
+  }
 }
 
 function positionPreview(bounds, centerX, centerY, roll) {
@@ -40,7 +87,7 @@ function positionPreview(bounds, centerX, centerY, roll) {
   const height = previewWindow.offsetHeight;
   const initialScale = 1 / Math.max(width, height);
   const zoom = smooth(clamp((entry - 0.12) / 0.88));
-  const scale = zoom === 1 ? 1 : initialScale ** (1 - zoom);
+  const scale = initialScale + (1 - initialScale) * zoom * zoom;
   const pan = smooth(zoom);
   const x = (bounds.left + bounds.width * centerX) * (1 - pan) + width * pan / 2;
   const y = (bounds.top + bounds.height * centerY) * (1 - pan) + height * pan / 2;
@@ -98,7 +145,7 @@ function tick(now) {
   const focusY = centerY - orbitY * 0.076;
   const view = previewReady && width && height && positionPreview(bounds, focusX, focusY, roll);
 
-  if (render && width && height) {
+  if (scene && width && height) {
     const ratio = Math.min(devicePixelRatio || 1, 1.5, 1650 / width, 1280 / height);
     const pixelsWide = Math.round(width * ratio);
     const pixelsHigh = Math.round(height * ratio);
@@ -111,9 +158,11 @@ function tick(now) {
     state.x += (pointer.x - state.x) * settling;
     state.y += (pointer.y - state.y) * settling;
     state.pointerStrength += ((pointer.active ? 1 : 0) - state.pointerStrength) * settling;
-    const opening = still ? 0 : 1 - smooth(clamp(elapsed / 2.3));
-    render({
+    const reveal = still ? 1 : clamp(elapsed / 1.85 + entry);
+    const opening = 1 - smooth(reveal);
+    scene.render({
       ...state,
+      now,
       ratio,
       aspect: width / height,
       centerX: view ? view.centerX : 2 * focusX - 1,
@@ -123,25 +172,25 @@ function tick(now) {
       pixelStepX: 2 / width,
       pixelStepY: 2 / height,
       // The foreground leaves frame sooner because it is closer than the preview.
-      magnification: 17 ** smooth(clamp((entry - 0.05) / 0.93)),
-      distance: (narrow ? 6.8 : 6.3) + opening * 1.8,
+      magnification: 7 ** smooth(clamp((entry - 0.08) / 0.92)),
+      distance: (narrow ? 6.8 : 6.3) + opening * 0.65,
       focalLength: narrow ? Math.min(1.8, width / height * 1.86) : 2.17,
       time: still ? 0.7 : elapsed,
-      yaw: -0.2 + orbitX * 1.02 + aim * (0.08 * Math.sin(elapsed * 0.37) - opening * 0.36),
+      yaw: -0.2 + orbitX * 1.02 + aim * (0.08 * Math.sin(elapsed * 0.37) - opening * 0.14),
       pitch: orbitY * 0.63,
       roll,
       entry,
-      build: still ? 1 : Math.min(1, elapsed / 2.65 + 0.19 + entry * 0.55),
-      rippleAge: still ? 60 : Math.min(60, (now - pulsedAt) / 1000),
+      build: reveal,
       ...(still ? { pointerStrength: 0 } : {}),
     });
   }
-  // Present the full-viewport preview for a frame before changing documents.
+  // Present the final zoom frame before enabling input in that same workspace.
   landed = holdProgress === 1 || flightProgress === 1;
-  if (!still && (render || hold || flight || entry)) frame = requestAnimationFrame(tick);
+  if (!still && (scene || hold || flight || entry)) frame = requestAnimationFrame(tick);
 }
 
 function restart() {
+  if (workspaceOpen) return;
   cancelAnimationFrame(frame);
   frame = requestAnimationFrame(tick);
 }
@@ -149,24 +198,38 @@ function restart() {
 function setup() {
   try {
     gl = canvas.getContext("webgl", { alpha: true, antialias: false, depth: false });
-    render = gl ? createScene(gl) : null;
+    scene = gl ? createScene(gl) : null;
   } catch (error) {
-    render = null;
+    scene = null;
     console.warn("The Synapse intro scene could not start.", error);
   }
-  hero.classList.toggle("scene-ready", Boolean(render));
+  hero.classList.toggle("scene-ready", Boolean(scene));
   restart();
 }
 
 function loadPreview() {
-  previewReady = Boolean(preview.contentDocument?.querySelector(".studio"));
+  previewReady = Boolean(preview.contentDocument?.querySelector("#tab-debugger"));
   previewWindow.hidden = !previewReady;
   document.body.classList.toggle("preview-ready", previewReady);
+  if (previewReady) {
+    const doc = preview.contentDocument;
+    if (!doc.querySelector("base[target]")) {
+      const base = doc.createElement("base");
+      base.target = "_top";
+      doc.head.append(base);
+    }
+    preview.contentWindow.addEventListener("synapse-case-url", syncCaseURL);
+    if (flight) prepareWorkspace(flight.href);
+  }
   restart();
 }
 
+function syncCaseURL() {
+  if (workspaceOpen) history.replaceState(null, "", preview.contentWindow.location.href);
+}
+
 addEventListener("pointermove", (event) => {
-  if (!render || reduced.matches || event.pointerType === "touch") return;
+  if (!scene || reduced.matches || event.pointerType === "touch") return;
   const bounds = canvas.getBoundingClientRect();
   pointer.x = 2 * (event.clientX - bounds.left) / bounds.width - 1;
   pointer.y = 1 - 2 * (event.clientY - bounds.top) / bounds.height;
@@ -180,14 +243,17 @@ function resetPointer() {
 document.documentElement.addEventListener("pointerleave", resetPointer);
 addEventListener("blur", resetPointer);
 hero.addEventListener("pointerdown", (event) => {
-  if (render && !reduced.matches && event.isPrimary && event.button === 0 && !event.target.closest("a")) {
-    pulse(event);
+  if (scene && !reduced.matches && !flight && event.isPrimary && event.button === 0 && !event.target.closest("a")) {
+    const bounds = canvas.getBoundingClientRect();
+    scene.pulse(2 * (event.clientX - bounds.left) / bounds.width - 1,
+      1 - 2 * (event.clientY - bounds.top) / bounds.height, performance.now());
   }
 });
 
 entrance.addEventListener("pointerdown", (event) => {
   if (!previewReady || reduced.matches || flight || landed || !event.isPrimary || event.button !== 0
       || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+  prepareWorkspace(entrance.href);
   hold = { id: event.pointerId, startedAt: performance.now(), x: event.clientX, y: event.clientY };
   swallowClick = false;
   entrance.setPointerCapture(event.pointerId);
@@ -211,16 +277,22 @@ entrance.addEventListener("pointermove", (event) => {
 entrance.addEventListener("contextmenu", (event) => {
   if (hold) event.preventDefault();
 });
-entrance.addEventListener("click", (event) => {
-  if (!previewReady || reduced.matches || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+function enterDebugger(event) {
+  if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
   event.preventDefault();
-  if (event.detail && swallowClick) {
+  if (flight || landed) return;
+  if (event.currentTarget === entrance && event.detail && swallowClick) {
     swallowClick = false;
     return;
   }
-  if (!flight) flight = { startedAt: performance.now(), from: entry };
+  const href = event.currentTarget.href;
+  prepareWorkspace(href);
+  flight = { startedAt: performance.now(), from: entry, href };
+  if (reduced.matches) return navigate();
   restart();
-});
+}
+entrance.addEventListener("click", enterDebugger);
+document.querySelector(".hero-example").addEventListener("click", enterDebugger);
 
 addEventListener("resize", restart);
 addEventListener("scroll", restart, { passive: true });
@@ -231,19 +303,17 @@ reduced.addEventListener("change", () => {
 });
 canvas.addEventListener("webglcontextlost", (event) => {
   event.preventDefault();
-  render = null;
+  scene = null;
   hero.classList.remove("scene-ready");
 });
 canvas.addEventListener("webglcontextrestored", setup);
 addEventListener("pageshow", (event) => {
   if (!event.persisted) return;
-  hold = flight = null;
-  entry = 0;
-  landed = false;
-  swallowClick = false;
-  launchedAt = performance.now() - 3000;
-  restart();
+  if (location.pathname === debuggerPath) restoreRoute();
+  else showWorkspace(false);
 });
+addEventListener("popstate", restoreRoute);
+addEventListener("hashchange", restoreRoute);
 preview.addEventListener("load", loadPreview);
 loadPreview();
 setup();
