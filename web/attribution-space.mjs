@@ -167,8 +167,12 @@ export class AttributionSpace {
     listen(canvas, "pointermove", (event) => {
       const gesture = this.pointerGesture;
       if (gesture?.id === event.pointerId && !gesture.touch && event.buttons) {
-        if (Math.hypot(event.clientX - this.pointerStart[0], event.clientY - this.pointerStart[1]) > 6) gesture.moved = true;
-        if (!gesture.moved) return;
+        if (!gesture.moved) {
+          if (Math.hypot(event.clientX - this.pointerStart[0], event.clientY - this.pointerStart[1]) <= 6) return;
+          gesture.moved = true;
+          canvas.removeAttribute("title");
+          this.preview();
+        }
         const dx = event.clientX - this.pointerLast[0];
         const dy = event.clientY - this.pointerLast[1];
         if (gesture.button === 2) {
@@ -190,7 +194,7 @@ export class AttributionSpace {
       canvas.title = hit?.userData.description ?? "Left-drag to move / right-drag to look / scroll to travel";
       this.preview(hit?.userData.nodeId, hit?.userData.edgeIndex);
     });
-    listen(canvas, "pointerleave", () => this.preview());
+    listen(canvas, "pointerleave", () => { canvas.removeAttribute("title"); this.preview(); });
     listen(canvas, "pointerup", (event) => {
       const gesture = this.pointerGesture;
       if (!gesture || gesture.id !== event.pointerId) return;
@@ -899,6 +903,7 @@ export class AttributionSpace {
     this.particles.visible = this.motion;
     this.nodes.forEach(({ halo }) => halo.quaternion.copy(this.camera.quaternion));
     this.camera.updateMatrixWorld();
+    this.updateScreenLabels?.();
     try { this.composer.render(); }
     catch {
       this.setActive(false);

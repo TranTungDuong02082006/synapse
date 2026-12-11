@@ -377,10 +377,14 @@ function plotLabels(space, host) {
   overlay.setAttribute("aria-hidden", "true");
   host.append(overlay);
   let marks = [];
+  const lastView = space.camera.matrixWorldInverse.clone();
+  const lastProjection = space.camera.projectionMatrix.clone();
   function position() {
     const w = host.clientWidth, h = host.clientHeight;
     if (!w || !h) return;
     space.camera.updateMatrixWorld();
+    lastView.copy(space.camera.matrixWorldInverse);
+    lastProjection.copy(space.camera.projectionMatrix);
     const occupied = [];
     for (const mark of marks) {
       const center = space.positions?.get(mark.id);
@@ -406,7 +410,10 @@ function plotLabels(space, host) {
       mark.line.setAttribute("d", `M${x},${y}L${side === 1 ? left : left + mark.width},${top + 12}`);
     }
   }
-  space.controls.addEventListener("change", position);
+  // Drag, fly and keyboard movement can update the camera without an OrbitControls event.
+  space.updateScreenLabels = () => {
+    if (!lastView.equals(space.camera.matrixWorldInverse) || !lastProjection.equals(space.camera.projectionMatrix)) position();
+  };
   function measure() {
     if (!host.clientWidth) return;
     for (const mark of marks) {
