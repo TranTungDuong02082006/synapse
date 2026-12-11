@@ -3,7 +3,10 @@ import { createGraphPanel } from "./ctx-panel.mjs";
 import { desktop } from "./debug-preview/desktop.mjs";
 import { installChat } from "./debug-preview/chat.mjs";
 import { parseTranscript } from "./transcript.mjs";
-import { comparisonPair, contextFor, forkThread, graphCase, MAX_PROMPTS, signalChanges, transcriptThread } from "./try-model.mjs";
+import {
+  comparisonPair, contextFor, decodeTrySession, encodeTrySession, forkThread, graphCase, MAX_PROMPTS,
+  signalChanges, transcriptThread,
+} from "./try-model.mjs";
 
 const $ = (id) => document.getElementById(`try-${id}`);
 const API = "/api/v1/analysis";
@@ -30,17 +33,11 @@ const say = (text = "", error = false) => {
   $("status").classList.toggle("error", error);
 };
 
-const chatStorageKey = "synapse-live-chat";
-function chatIdentifier(reuse = false) {
-  const id = Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, "0")).join("");
-  try {
-    const previous = reuse ? sessionStorage.getItem(chatStorageKey) : null;
-    if (previous && /^[0-9a-f]{32}$/.test(previous)) return previous;
-    sessionStorage.setItem(chatStorageKey, id);
-  } catch { /* The live chat also works when browser storage is unavailable. */ }
-  return id;
+const sessionKey = "synapse-try-session-v1";
+function chatIdentifier() {
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
-let chatId = chatIdentifier(performance.getEntriesByType("navigation")[0]?.type === "reload");
+let chatId = chatIdentifier(), lastSessionSnapshot;
 
 const panel = document.getElementById("map-wrap").cloneNode(true);
 panel.id = "try-map-wrap";
@@ -56,7 +53,7 @@ for (const label of panel.querySelectorAll(".map-key span")) {
   }
 }
 $("graph").append(panel);
-const chatUI = desktop ? installChat(panel) : null;
+const chatUI = desktop ? installChat(panel, saveSession) : null;
 const viewer = createGraphPanel(panel, (idx, how) => {
   for (const node of $("thread").querySelectorAll("[data-idx]")) {
     node.toggleAttribute("data-hot", Number(node.dataset.idx) === idx);
@@ -66,6 +63,42 @@ const viewer = createGraphPanel(panel, (idx, how) => {
     $("thread").querySelector(`[data-idx="${idx}"]`)?.scrollIntoView({ block: "nearest" });
   }
 });
+
+function saveSession() {
+  try {
+    const snapshot = encodeTrySession({
+      chatId, original, variant, active, serial, selected, traces, comparison, explanations,
+      analysisOpen: chatUI?.analysisOpen ?? Boolean(visibleTrace()),
+    });
+    sessionStorage.setItem(sessionKey, snapshot);
+    lastSessionSnapshot = snapshot;
+  } catch { /* Keep the current workspace usable if tab storage is unavailable. */ }
+}
+
+function resumeSession() {
+  let snapshot;
+  try { snapshot = sessionStorage.getItem(sessionKey); }
+  catch { return false; }
+  if (!snapshot || snapshot === lastSessionSnapshot) return false;
+  const saved = decodeTrySession(snapshot);
+  if (!saved) return false;
+
+  currentOperation?.abort();
+  currentOperation = preview = null;
+  busy = false;
+  ({ chatId, original, variant, active, serial, comparison, explanations } = saved);
+  Object.assign(selected, saved.selected);
+  Object.assign(traces, saved.traces);
+  lastSessionSnapshot = snapshot;
+  closeEditor();
+  say();
+  drawChat();
+  drawTraceTools();
+  chatUI?.setOpen(Boolean(saved.analysisOpen && (selected[active] || variant)));
+  displayGraph();
+  drawComparison();
+  return true;
+}
 
 async function request(path, payload, { owner, signal } = {}) {
   signal?.throwIfAborted();
@@ -207,7 +240,7 @@ function displayGraph() {
   else viewer.hide();
   const hasSignals = result?.graph.turns.some((turn) => turn.features.length);
   $("graph-note").textContent = result
-    ? `Token ${JSON.stringify(result.trace.target)} · model probability ${percent(result.trace.target_probability)}. ${hasSignals
+    ? `Token ${JSON.stringify(result.target)} · model probability ${percent(result.probability)}. ${hasSignals
       ? "The map groups retained model signals by conversation turn."
       : "No conversation-turn signal survived pruning for this token."}`
     : "Select an assistant reply and trace a token to see which turns contributed.";
@@ -257,6 +290,7 @@ async function during(operation) {
       drawChat();
       drawTraceTools();
       drawComparison();
+      saveSession();
     }
   }
 }
@@ -335,7 +369,13 @@ async function measure(target, position, index, run, referenceId) {
   }
   if (comparison?.before.id === id || comparison?.after.id === id) comparison = null;
   if (!trace.influence_turns) throw new Error("This worker did not return a turn influence map.");
-  return { id, trace, graph: graphCase(trace, target), replyId: entry.id };
+  return {
+    id, graph: graphCase(trace, target), replyId: entry.id,
+    target: trace.target, probability: trace.target_probability,
+    evidenceIds: trace.evidence.map((item) => item.id),
+    edgeIds: trace.circuit?.edges.filter((edge) => edge.target_id === trace.circuit.target_id)
+      .slice(0, 5).map((edge) => edge.id) ?? [],
+  };
 }
 
 function openEditor(index, insert) {
@@ -397,7 +437,7 @@ async function compareGraphs(run) {
     say("Tracing the same target in the variant…");
     after = await measure(variant, pair.variant, index, run, before.id);
   }
-  if (before.trace.target !== after.trace.target) throw new Error("The reply token changed at the prompt boundary. Choose a different token to compare.");
+  if (before.target !== after.target) throw new Error("The reply token changed at the prompt boundary. Choose a different token to compare.");
   selected.original = { id: entry.id, index, tokens: entry.tokens };
   if (selected.variant?.id !== variantEntry.id) {
     selected.variant = { id: variantEntry.id, index: defaultToken(variantEntry.tokens), tokens: variantEntry.tokens };
@@ -433,7 +473,7 @@ function drawComparison() {
     el("div", { className: "try-replies" }, ...replies.map(([label, position, entries]) => el("div", {},
       el("strong", { textContent: `${label} reply ${position + 1}` }),
       el("p", { textContent: entries[position].reply })))),
-    el("p", { textContent: `Same target in both graphs · token ${index + 1} ${JSON.stringify(before.trace.target)} · probability ${percent(before.trace.target_probability)} → ${percent(after.trace.target_probability)}` }),
+    el("p", { textContent: `Same target in both graphs · token ${index + 1} ${JSON.stringify(before.target)} · probability ${percent(before.probability)} → ${percent(after.probability)}` }),
     el("p", { className: "note", textContent: "Both traces use the original reply prefix up to the selected token. The variant reply above was generated separately." }),
     ...(chatUI ? [el("details", {className:"chat-comparison-details"}, el("summary", {textContent:"Graph selection and signal changes"}), ...extra)] : extra),
   );
@@ -447,6 +487,7 @@ function switchVersion(version) {
   drawTraceTools();
   displayGraph();
   drawComparison();
+  saveSession();
 }
 
 function reset(next = []) {
@@ -538,7 +579,10 @@ $("import").addEventListener("submit", (event) => {
   try { reset(transcriptThread(parseTranscript($("transcript").value, { omitSystem: false }), nextId)); }
   catch (error) { say(error.message, true); }
 });
-$("token").addEventListener("change", () => { selected[active].index = Number($("token").value); });
+$("token").addEventListener("change", () => {
+  selected[active].index = Number($("token").value);
+  saveSession();
+});
 $("trace").addEventListener("click", () => void during(async (run, signal) => {
   const picked = selected[active];
   const status = active === "variant" ? "Tracing the selected variant token…" : "Tracing the selected token…";
@@ -568,10 +612,8 @@ $("compare").addEventListener("click", () => void during(async (run, signal) => 
 $("explain").addEventListener("click", () => void during(async (run) => {
   const result = visibleTrace();
   const id = `turn-${focusedTurn}`;
-  const targetEdges = result.trace.circuit?.edges
-    .filter((edge) => edge.target_id === result.trace.circuit.target_id).slice(0, 5).map(({ id: edgeId }) => edgeId);
-  const selection = result.trace.evidence.some((evidence) => evidence.id === id)
-    ? { evidence_id: id } : targetEdges?.length ? { edge_ids: targetEdges } : {};
+  const selection = result.evidenceIds.includes(id)
+    ? { evidence_id: id } : result.edgeIds.length ? { edge_ids: result.edgeIds } : {};
   say("Gemma is reading the trace…");
   const response = await run(`/${result.id}/explain`, selection);
   const notes = comparison?.explanations ?? explanations;
@@ -581,15 +623,17 @@ $("explain").addEventListener("click", () => void during(async (run) => {
   say();
 }));
 
+const resumed = resumeSession();
 if (entryOptions.has("correction")) {
   try {
     const { messages, answer } = JSON.parse(sessionStorage.getItem(correctionDraftKey));
     reset(transcriptThread([...messages, { role: "assistant", content: answer }].map(({ role, content }) =>
       ({ role, text: content })), nextId));
     sessionStorage.removeItem(correctionDraftKey);
-  } catch { say("No correction draft is available in this tab.", true); }
-} else if (entryOptions.has("example")) reset(transcriptThread(sample, nextId));
+  } catch { if (!resumed) say("No correction draft is available in this tab.", true); }
+} else if (entryOptions.has("example") && !resumed) reset(transcriptThread(sample, nextId));
 
+addEventListener("pageshow", (event) => { if (event.persisted) resumeSession(); });
 drawChat();
 drawTraceTools();
 request("/capabilities").then((state) => {

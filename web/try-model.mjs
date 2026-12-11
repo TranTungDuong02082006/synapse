@@ -1,5 +1,28 @@
 export const MAX_PROMPTS = 8;
 
+export function encodeTrySession(state) {
+  // Comparing unchanged replies relies on the two threads sharing those entries.
+  let sharedPrefix = 0;
+  while (sharedPrefix < state.original.length && state.original[sharedPrefix] === state.variant?.[sharedPrefix]) {
+    sharedPrefix++;
+  }
+  return JSON.stringify({ ...state, sharedPrefix, variant: state.variant?.slice(sharedPrefix) });
+}
+
+export function decodeTrySession(encoded) {
+  try {
+    const { sharedPrefix, ...state } = JSON.parse(encoded);
+    if (!/^[0-9a-f]{32}$/.test(state.chatId) || !Array.isArray(state.original)
+      || !Number.isSafeInteger(state.serial) || !Number.isInteger(sharedPrefix)
+      || sharedPrefix < 0 || sharedPrefix > state.original.length
+      || (state.variant !== undefined && !Array.isArray(state.variant))
+      || !state.selected || !state.traces || !state.explanations) return null;
+    if (state.variant) state.variant = [...state.original.slice(0, sharedPrefix), ...state.variant];
+    state.active = state.variant && state.active === "variant" ? "variant" : "original";
+    return state;
+  } catch { return null; }
+}
+
 export function contextFor(thread, index) {
   return thread.slice(0, index + 1).flatMap(({ prompt, reply }, i) => {
     const user = { role: "user", content: prompt };

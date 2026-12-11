@@ -1,6 +1,6 @@
 import { control, graphModes, splitPane } from "./desktop.mjs";
 
-export function installChat(graph) {
+export function installChat(graph, onToggleAnalysis) {
   const $ = id => document.getElementById("try-" + id);
   const tab = document.getElementById("tab-try");
   const header = tab.querySelector(".try-heading");
@@ -12,7 +12,10 @@ export function installChat(graph) {
   const imports = document.createElement("div");
   imports.className = "chat-import-actions";
   imports.append($("load"), $("upload"));
-  const toggle = control("Reply analysis", () => setOpen(analysis.hidden));
+  const toggle = control("Reply analysis", () => {
+    setOpen(analysis.hidden);
+    onToggleAnalysis();
+  });
   toggle.setAttribute("aria-controls", analysis.id);
   buttons.append(imports, $("new"), toggle);
   header.append(buttons);
@@ -63,6 +66,7 @@ export function installChat(graph) {
   setOpen(false);
   return {
     setOpen,
+    get analysisOpen() { return !analysis.hidden; },
     worker(live) { workerSummary.textContent = live ? "Gemma connected" : "Gemma offline"; },
     numberTurns() {
       const speakers = $("thread").querySelectorAll("article .turn-top");
