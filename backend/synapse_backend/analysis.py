@@ -192,7 +192,8 @@ def install_analysis_routes(app: FastAPI, worker=None):
     @app.get("/api/v1/analysis/capabilities")
     def capabilities():
         if worker is not None:
-            return {"live": True}
+            status = getattr(worker, "runtime_status", None)
+            return status() if status is not None else {"live": True}
         if not checkpoint or not transcoder:
             return {"live": False}
         if not (Path(checkpoint) / "config.json").is_file():

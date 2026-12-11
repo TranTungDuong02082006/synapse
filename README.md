@@ -1,4 +1,16 @@
+<p align="center">
+  <img src="docs/media/synapse-logo.gif" width="672" alt="Synapse logo with an animated wireframe tesseract">
+</p>
+
 # Synapse — a context debugger for LLM apps
+
+<p align="center">
+  <a href="https://github.com/TranTungDuong02082006/synapse/stargazers"><img src="https://img.shields.io/github/stars/TranTungDuong02082006/synapse?style=flat&amp;logo=github" alt="GitHub stars"></a>
+  <a href="https://github.com/TranTungDuong02082006/synapse/releases/tag/hackathon-2026"><img src="https://img.shields.io/badge/release-hackathon--2026-8250df" alt="Hackathon 2026 release"></a>
+  <a href="#run-the-judge-demo"><img src="https://img.shields.io/badge/demo-judge%20quickstart-238636" alt="Run the judge demo"></a>
+  <a href="#how-synapse-uses-relate"><img src="https://img.shields.io/badge/graph-Relate%20v1.2.0-007b80" alt="How Synapse uses Relate v1.2.0"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-0969da" alt="Apache 2.0 license"></a>
+</p>
 
 > **When your assistant keeps using the old value after the user corrected it, which turn is to blame?**
 
@@ -7,6 +19,23 @@ Synapse reads the inside of an open model (Gemma 3 1B IT + Gemma Scope 2 transco
 Built for the **Relate by Neo4j Hackathon** (Nov 11 – Dec 11, 2026).
 
 An open model is used as a **diagnostic proxy**. You replay the failing conversation through it, and the diagnosis tells you which turn the open model relied on. It does not look inside a closed API model. Whether findings carry over to your production model is something to test, not assume.
+
+## Run locally
+
+From a checkout on Linux or macOS with Bash and curl, run:
+
+```sh
+./run.sh
+```
+
+Open the printed URL to chat with Gemma in **Try yours**. The launcher prepares uv, Python, Relate v1.2.0, and the locked dependencies, builds the bundled graph stores, and downloads the pinned Gemma checkpoint (about 2 GB). It prefers a working CUDA or Apple Metal device and uses CPU if acceleration is unavailable. CUDA requires a compatible NVIDIA driver. Linux CPU mode installs CPU-only PyTorch.
+
+- `./run.sh --device cpu` forces CPU. Use `--device cuda` or `--device mps` to require that accelerator.
+- `./run.sh --study` opens the recorded debugger without the model runtime or weights.
+- `./run.sh --port 8001` selects a different localhost port.
+- `./run.sh --offline` uses previously downloaded files. Models and downloaded tools are cached in `${XDG_CACHE_HOME:-$HOME/.cache}/synapse` by default. Set `SYNAPSE_CACHE_DIR` to choose another location.
+
+The first **Trace token** action fetches the pinned Gemma Scope 2 weights (about 4 GB). For a Linux installation with tracing, allow roughly 8 GB of disk space in CPU mode or 12 GB in CUDA mode, plus room for temporary downloads. Trace a short reply first. If attribution exceeds GPU memory, the launcher worker retries on CPU while chat stays on its original device. Chat, generation, and attribution run locally without an API key.
 
 ## Run the judge demo
 
@@ -24,7 +53,9 @@ make demo
 3. Open **Repairs** to see what worked in this case and follow **Similar failures** to cases that share internal features. In this example, asking Gemma to use the most recent information worked.
 4. Open **Study evidence** for the measured results and **Mechanism atlas** for features that recur across conversation families. For a new conversation, follow the [live setup](#try-your-own-conversation) below.
 
-![Synapse Debugger showing the shipping conversation, its 3D attribution graph, the removal test, and a tested repair](docs/media/synapse-debugger.jpg)
+![Synapse demo opening the recorded shipping example and exploring the debugger](docs/media/synapse-demo.gif)
+
+[View the still screenshot of the shipping case](docs/media/synapse-debugger.jpg).
 
 Run the verification suite in a second terminal while the demo is up:
 
@@ -138,7 +169,7 @@ make demo-chat LIVE_DEVICE=mps  # Apple Silicon
 # make demo-chat               # CUDA
 ```
 
-Stop `make demo` before starting `make demo-chat` on the same port, then open [Try yours](http://127.0.0.1:8000/debug.html#try). The worker runs locally and loads the Gemma Scope 2 transcoder on the first trace. Internet access is needed to download uncached weights. Use `LIVE_DEVICE=cpu` for a local smoke test. Set `MODEL_DIR`, `LIVE_TRANSCODER`, or `LIVE_DTYPE` to override the defaults. `make demo-live` exposes the forward-pass-only replay API at `/api/ctx/replay`. The recorded study remains available with `make demo` when the live worker or WebGL is unavailable. Select **Flat** to explore the graph in 2D.
+These are the manual setup commands. Stop any server on the same port before starting `make demo-chat`, then open [Try yours](http://127.0.0.1:8000/debug.html#try). Use `LIVE_DEVICE=cpu` for a local smoke test. Set `MODEL_DIR`, `LIVE_TRANSCODER`, or `LIVE_DTYPE` to override the defaults. `make demo-live` exposes the forward-pass-only replay API at `/api/ctx/replay`. The recorded study remains available with `make demo` when the live worker or WebGL is unavailable. Select **Flat** to explore the graph in 2D.
 
 A container image is provided (`Dockerfile`): `docker build -t synapse . && docker run -p 8000:8000 synapse`. It builds both Relate stores at image build time.
 

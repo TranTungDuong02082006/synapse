@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { comparisonPair, contextFor, forkThread, graphCase, signalChanges, transcriptThread } from "../try-model.mjs";
+import {
+  comparisonPair, contextFor, decodeTrySession, encodeTrySession, forkThread, graphCase, signalChanges, transcriptThread,
+} from "../try-model.mjs";
 import { caseGraph } from "../ctx-scene.mjs";
 import { parseTranscript } from "../transcript.mjs";
 
@@ -52,6 +54,33 @@ test("comparison uses the latest completed replies when the selection has no cou
   assert.deepEqual(comparisonPair(thread, variant, 4), { original: 2, variant: 3, matched: false });
   assert.equal(comparisonPair(thread, undefined, 1), null);
   assert.equal(comparisonPair(thread, [{ id: 1, prompt: "Draft" }], 1), null);
+});
+
+test("a resumed session retains the graph, variant and shared prompt identity", () => {
+  const variant = forkThread(thread, { index: 1, insert: false }, "Revision");
+  variant[1].reply = "Revised reply";
+  const result = { target: "Two", probability: .7, replyId: 2, graph: { turns: [] } };
+  const state = {
+    chatId: "a".repeat(32), serial: 3, original: thread, variant, active: "variant", analysisOpen: true,
+    selected: { variant: { id: 2, index: 0, tokens: ["Revised"] } },
+    traces: { original: result },
+    comparison: { before: result, after: { ...result, probability: .2 }, pair: { original: 1, variant: 1 } },
+    explanations: { original: "A trace explanation." },
+  };
+  const resumed = decodeTrySession(encodeTrySession(state));
+  assert.deepEqual(resumed, state);
+  assert.equal(resumed.variant[0], resumed.original[0]);
+  assert.notEqual(resumed.variant[1], resumed.original[1]);
+});
+
+test("an empty saved chat stays empty and malformed snapshots are ignored", () => {
+  const empty = {
+    chatId: "b".repeat(32), serial: 0, original: [], active: "original", selected: {}, traces: {}, explanations: {},
+  };
+  assert.deepEqual(decodeTrySession(encodeTrySession(empty)), empty);
+  assert.equal(decodeTrySession("broken JSON"), null);
+  const broken = { ...JSON.parse(encodeTrySession(empty)), sharedPrefix: 2 };
+  assert.equal(decodeTrySession(JSON.stringify(broken)), null);
 });
 
 test("imports a complete reply or a draft ending with a user turn and rejects invalid roles", () => {

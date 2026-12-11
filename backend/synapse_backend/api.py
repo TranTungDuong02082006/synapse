@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Protocol
 
 from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from .analysis import install_analysis_routes
@@ -65,7 +65,8 @@ class RevalidatingFiles(StaticFiles):
 
 
 def create_app(
-    open_store: OpenStore = open_relate_store, expected_dataset_id: str | None = None, *, analysis_worker=None
+    open_store: OpenStore = open_relate_store, expected_dataset_id: str | None = None, *,
+    analysis_worker=None, landing_page: str | None = None,
 ) -> FastAPI:
     app = FastAPI(title="Synapse API", version="1")
 
@@ -131,6 +132,11 @@ def create_app(
     from .ctx_api import install_ctx_routes
 
     install_ctx_routes(app)
+    if landing_page is not None:
+        @app.api_route("/", methods=["GET", "HEAD"], include_in_schema=False)
+        async def open_landing_page():
+            return RedirectResponse(landing_page)
+
     web = Path(__file__).resolve().parents[2] / "web"
     if web.is_dir():
         app.mount("/", RevalidatingFiles(directory=web, html=True), name="timeline")
