@@ -187,7 +187,7 @@ class CheckedAttributionModel:
 
 
 class LiveWorker:
-    def __init__(self, checkpoint, transcoder, *, local_trace=False):
+    def __init__(self, checkpoint, transcoder, *, local_trace=False, trace_dtype=None):
         import torch
         from transformers import AutoModelForCausalLM, AutoTokenizer
 
@@ -197,6 +197,7 @@ class LiveWorker:
         self.local_trace = local_trace
         self.device = worker_device()
         self.dtype = getattr(torch, os.environ.get("SYNAPSE_LIVE_DTYPE", "float32"))
+        self.trace_dtype = self.dtype if trace_dtype is None else trace_dtype
         self.tokenizer = AutoTokenizer.from_pretrained(checkpoint, local_files_only=True)
         self.original = AutoModelForCausalLM.from_pretrained(
             checkpoint, local_files_only=True, dtype=self.dtype, attn_implementation="eager"
@@ -213,7 +214,7 @@ class LiveWorker:
         from circuit_tracer import ReplacementModel
 
         return ReplacementModel.from_pretrained(
-            self.checkpoint, self.transcoder, backend="nnsight", dtype=self.dtype, device=self.trace_device,
+            self.checkpoint, self.transcoder, backend="nnsight", dtype=self.trace_dtype, device=self.trace_device,
             lazy_encoder=self.local_trace, lazy_decoder=self.local_trace,
         )
 

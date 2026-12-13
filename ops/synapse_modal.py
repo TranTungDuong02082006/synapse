@@ -35,6 +35,11 @@ image = (
         "/opt/synapse/synapse_backend",
         ignore=["__pycache__", "*.pyc"],
     )
+    .add_local_dir(
+        ROOT / "graph",
+        "/opt/synapse/graph",
+        ignore=["__pycache__", "*.pyc", "tests"],
+    )
 )
 
 app = modal.App("synapse-live")
@@ -59,7 +64,9 @@ class Gemma:
         from synapse_backend.live_worker import LiveWorker
         from synapse_backend.model_assets import TRANSCODER, model_path
 
-        self.worker = LiveWorker(str(model_path()), TRANSCODER, local_trace=True)
+        self.worker = LiveWorker(
+            str(model_path()), TRANSCODER, local_trace=True, trace_dtype=torch.float32
+        )
         self.gpu_name = torch.cuda.get_device_name(self.worker.device)
         print(f"Gemma ready on {self.gpu_name}", flush=True)
 
